@@ -26,7 +26,7 @@ import type { BoardImage, BoardInk, BoardMark, BoardStroke, InkColor, MarkFavori
 import { askQuestion, selectionChoices } from '@/lib/tutorAsk';
 import { getTutorWaitMs } from '@/hooks/useRateLimit';
 import type { DrawingCanvasHandle } from './DrawingCanvas';
-import { markWork } from '@/lib/quietCheck';
+import { markWork, markWorkBounds } from '@/lib/quietCheck';
 
 // The ink board: our own Notes-like canvas (it replaced tldraw). One long page of fixed width; the
 // pen or mouse writes, two fingers scroll and pinch (one does nothing), the wheel scrolls (with Ctrl, zooms). The drawing
@@ -352,10 +352,14 @@ export default function InkBoard({ handleRef, toolsHidden, paper, ask, paged = f
     const shownTags = liveMarks(current)
       .filter(({ bounds }) => (sheet ? bounds.minY >= sheet.top - 1 && bounds.minY < sheet.bottom : true)
         && overlaps(bounds, { minX: x, minY: y - TAG_RISE / z, maxX: x + w / z, maxY: y + h / z }))
-      .map(({ mark, bounds }) => ({
-        id: mark.id, label: mark.label, book: mark.book, solved: Boolean(mark.solved),
-        left: (bounds.minX - x) * z, top: (bounds.minY - y) * z, height: (bounds.maxY - bounds.minY) * z,
-      }));
+      .map(({ mark, bounds }) => {
+        // The bracket runs down all the work Hint, Check and a quiet read see, the answer under it too.
+        const work = markWorkBounds(current, mark) ?? bounds;
+        return {
+          id: mark.id, label: mark.label, book: mark.book, solved: Boolean(mark.solved),
+          left: (Math.min(bounds.minX, work.minX) - x) * z, top: (bounds.minY - y) * z, height: (Math.max(bounds.maxY, work.maxY) - bounds.minY) * z,
+        };
+      });
     setTags((last) => (sameTags(last, shownTags) ? last : shownTags));
     if (box) {
       context.save();
@@ -1363,8 +1367,8 @@ export default function InkBoard({ handleRef, toolsHidden, paper, ask, paged = f
                         onClick={() => {
                           if (ask.disabled || getTutorWaitMs() > 0) return;
                           close();
-                          const items = new Set(mark.items);
-                          ask.onAskMark!(askQuestion(choice.intent, 'problem'), mark, [...board().strokes, ...board().images].map((each) => each.id).filter((id) => items.has(id)));
+                          // Its work as a quiet read takes it: an answer or correction written just under it counts.
+                          ask.onAskMark!(askQuestion(choice.intent, 'problem'), mark, markWork(board(), mark));
                         }}>
                         {choice.label}
                       </button>

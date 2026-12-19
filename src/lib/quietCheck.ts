@@ -1,4 +1,4 @@
-import { imageBounds, liveMarks, markTitle, strokeBounds, type Bounds } from '@/lib/inkBoard/model';
+import { boardBounds, imageBounds, liveMarks, markTitle, strokeBounds, type Bounds } from '@/lib/inkBoard/model';
 import { markedProblem } from '@/lib/tutorAsk';
 import type { BoardInk, BoardMark, QuietCheck, Session } from '@/types';
 
@@ -43,27 +43,55 @@ export function shownCheck(checks: Record<string, QuietCheck> | undefined, keys?
   return shownCheckEntry(checks, keys)?.[1];
 }
 
-/** How far above or below a marked problem's rows writing still counts as its work (a correction under it), in board units. */
+/** How far above a marked problem's rows writing still counts as its work, in board units. */
 export const MARK_REACH = 64;
 
+/** How far below them: more than a ruled line (80), so an answer on the next line counts. */
+export const MARK_REACH_BELOW = 96;
+
+/** How far a point lies outside a span (0 inside it). */
+function gap(at: number, from: number, to: number): number {
+  return at < from ? from - at : at > to ? at - to : 0;
+}
+
+/** How far a box's middle lies from a mark's work. */
+function distance(box: Bounds, work: Bounds): number {
+  return Math.hypot(gap((box.minX + box.maxX) / 2, work.minX, work.maxX), gap((box.minY + box.maxY) / 2, work.minY, work.maxY));
+}
+
 /**
- * A marked problem's work as a quiet read sees it: its own items, plus writing added since across its
- * rows (or within MARK_REACH above and below), such as a correction, unless it belongs to another mark.
- * A mark keeps the items it was made with, so without this a correction would never be read.
+ * A marked problem's work, as Hint, Check and a quiet read see it: its own items, plus writing added
+ * since across its rows, within MARK_REACH above or MARK_REACH_BELOW below (an answer on the next
+ * line, a correction), unless it belongs to another mark or lies nearer another mark's rows.
+ * A mark keeps the items it was made with, so without this an answer written under it would never be read.
  */
 export function markWork(ink: BoardInk, mark: BoardMark): string[] {
   const live = liveMarks(ink);
   const own = live.find((each) => each.mark.id === mark.id);
   const items = new Set(mark.items);
   if (!own) return [...ink.strokes, ...ink.images].map((each) => each.id).filter((id) => items.has(id));
-  const others = new Set(live.filter((each) => each.mark.id !== mark.id).flatMap((each) => each.mark.items));
-  const top = own.bounds.minY - MARK_REACH;
-  const bottom = own.bounds.maxY + MARK_REACH;
-  const near = (box: Bounds) => { const middle = (box.minY + box.maxY) / 2; return middle >= top && middle <= bottom; };
+  const rivals = live.filter((each) => each.mark.id !== mark.id);
+  const others = new Set(rivals.flatMap((each) => each.mark.items));
+  const near = (box: Bounds) => {
+    const middle = (box.minY + box.maxY) / 2;
+    if (middle < own.bounds.minY - MARK_REACH || middle > own.bounds.maxY + MARK_REACH_BELOW) return false;
+    const mine = distance(box, own.bounds);
+    return !rivals.some((each) => distance(box, each.bounds) < mine);
+  };
   return [
     ...ink.strokes.filter((stroke) => items.has(stroke.id) || (!others.has(stroke.id) && near(strokeBounds(stroke)))),
     ...ink.images.filter((image) => items.has(image.id) || (!image.problem && !others.has(image.id) && near(imageBounds(image)))),
   ].map((each) => each.id);
+}
+
+const workBounds = new WeakMap<BoardInk, Map<string, Bounds | null>>();
+
+/** Where a marked problem's work (markWork) lies, for its bracket; remembered per board. */
+export function markWorkBounds(ink: BoardInk, mark: BoardMark): Bounds | null {
+  let known = workBounds.get(ink);
+  if (!known) workBounds.set(ink, (known = new Map()));
+  if (!known.has(mark.id)) known.set(mark.id, boardBounds(ink, new Set(markWork(ink, mark))));
+  return known.get(mark.id) ?? null;
 }
 
 /** A solved problem the tutor hasn't read yet: its board, key, what it is, and which work (a mark's items). */
