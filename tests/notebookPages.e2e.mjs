@@ -115,7 +115,21 @@ try {
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await waitAttr('strokes', 2);
+  // Redoing B, written on page 2, turns there from page 1.
+  await waitAttr('page', 2);
   console.log('PASS pages turn with the rail and Page Up/Down; undo takes back a new page');
+
+  // Undo on page 1 when the last step was on page 2 turns to page 2, where the step is taken back.
+  await page.getByRole('button', { name: 'Previous page' }).click();
+  await waitAttr('page', 1);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await waitAttr('strokes', 1);
+  await waitAttr('page', 2);
+  assert.equal(await page.getByTestId('page-number').textContent(), '2/2');
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await waitAttr('strokes', 2);
+  await waitAttr('page', 2);
+  console.log('PASS undo and redo turn to the page they change');
 
   // Reopened, the notebook is on its last page.
   await saved('session.ink?.page?.pages === 2 && session.ink.strokes.length === 2');
