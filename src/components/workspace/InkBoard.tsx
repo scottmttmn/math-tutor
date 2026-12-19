@@ -759,13 +759,14 @@ export default function InkBoard({ handleRef, toolsHidden, paper, ask, paged = f
   }, [doUndo, doRedo, deleteSelection, duplicateSelection, copySelection, cutSelection, select, goToPage]);
 
   // Ctrl+V with a picture on the system clipboard (from a PDF or another app) puts it on the board, like Add
-  // picture; otherwise the app's own copy (ink copied with the lasso, or part of a PDF page) is pasted.
+  // picture; otherwise the app's own copy (ink copied with the lasso, or part of a PDF page) is pasted, unless
+  // text was copied after it (the system clipboard then holds that text, which a board can't paste).
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       if (typing(event.target) || !container.current?.offsetParent) return;
       const file = [...(event.clipboardData?.files ?? [])].find((item) => item.type.startsWith('image/'));
       event.preventDefault();
-      if (!file) { void pasteCopiedPicture(handleRef.current); return; }
+      if (!file) { void pasteCopiedPicture(handleRef.current, event.clipboardData?.getData('text/plain') ?? ''); return; }
       void handleRef.current?.addPicture(imageFileToPng(file, MAX_BOARD_PICTURE)).catch((error) => console.error('Could not paste the picture', error));
     };
     window.addEventListener('paste', onPaste);
