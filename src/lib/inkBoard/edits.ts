@@ -1,5 +1,5 @@
 import type { BoardImage, BoardInk, BoardMark, BoardStroke } from '@/types';
-import { boardBounds, imageBounds, pageAround, strokeBounds, union, type Bounds } from './model';
+import { boardBounds, imageBounds, pageAround, pageAt, pageSpan, strokeBounds, union, type Bounds } from './model';
 
 // Edits never change a board in place: each returns a new one sharing the untouched strokes, so
 // undo keeps earlier boards and what changed is found by comparing references.
@@ -138,6 +138,22 @@ export function changedBounds(before: BoardInk, after: BoardInk): Bounds | null 
   compare(before.strokes, after.strokes, strokeBounds);
   compare(before.images, after.images, imageBounds);
   return result;
+}
+
+/**
+ * The page of a paged board to show after undo or redo changed it from `before` to `after` while page
+ * `current` was in view: `current` when the change is on it (or nothing was drawn differently), else
+ * the page the change starts on. Undo is one history for the whole notebook, so without turning there
+ * it took back work on a page out of view and showed no change (2026-12-19).
+ */
+export function pageOfChange(before: BoardInk, after: BoardInk, current: number): number {
+  const { page } = after;
+  if (!page.pages) return current;
+  const changed = changedBounds(before, after);
+  if (!changed) return current;
+  const shown = pageSpan(page, current);
+  if (changed.minY < shown.bottom && changed.maxY > shown.top) return current;
+  return pageAt(page, changed.minY);
 }
 
 /** How many steps back undo keeps. Boards share their strokes, so a step costs one array of references. */
