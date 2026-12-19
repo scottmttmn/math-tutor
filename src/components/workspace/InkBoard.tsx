@@ -6,7 +6,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { useCanvasDispatch, useCanvasState } from '@/context/CanvasContext';
 import { GRID_SPACING, LINE_SPACING, PAPER_LINE } from '@/lib/paper';
 import { HIGHLIGHTER_WIDTH, HIGHLIGHT_ALPHA, INK_COLORS, PEN_WIDTHS, boardBounds, emptyBoard, imageBounds, liveMarks, markTitle, overlaps, pageAt, pageSpan, paginate, pushPoint, strokeBounds, type PenSize } from '@/lib/inkBoard/model';
-import { addItems, addMark, changeMark, commit, copyItems, moveItems, redo, removeItems, removeMark, scaleItems, startHistory, undo, type BoardHistory } from '@/lib/inkBoard/edits';
+import { addItems, addMark, changeMark, commit, copyItems, moveItems, pageOfChange, redo, removeItems, removeMark, scaleItems, startHistory, undo, type BoardHistory } from '@/lib/inkBoard/edits';
 import { GridIndex, itemsInLasso, strokesHitByPath } from '@/lib/inkBoard/hitTest';
 import { scratchedOut } from '@/lib/inkBoard/scratchOut';
 import { useScratchOutOff } from '@/hooks/useInkBoardChoice';
@@ -719,17 +719,22 @@ export default function InkBoard({ handleRef, toolsHidden, paper, ask, paged = f
     livePaced.current = undefined;
   }, [mirror]);
 
-  // Undo and redo let go of the selection: what it held may be gone or back elsewhere.
-  const doUndo = useCallback(() => {
+  // Undo and redo let go of the selection: what it held may be gone or back elsewhere. On a notebook
+  // they turn to the page they changed, so a step taken on another page is seen, not done out of view.
+  const step = useCallback((move: (history: BoardHistory) => BoardHistory) => {
     const before = history.current;
-    history.current = undo(before);
-    if (history.current !== before) { select(new Set()); changed(); }
-  }, [changed, select]);
-  const doRedo = useCallback(() => {
-    const before = history.current;
-    history.current = redo(before);
-    if (history.current !== before) { select(new Set()); changed(); }
-  }, [changed, select]);
+    history.current = move(before);
+    if (history.current === before) return;
+    select(new Set());
+    const target = pageOfChange(before.board, history.current.board, pageIndex.current);
+    changed();
+    if (target !== pageIndex.current) {
+      pageIndex.current = target;
+      fitTo(pageSpan(board().page, target).top - VIEW_MARGIN / fitZoom(board().page, view.current));
+    }
+  }, [changed, fitTo, select]);
+  const doUndo = useCallback(() => step(undo), [step]);
+  const doRedo = useCallback(() => step(redo), [step]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
