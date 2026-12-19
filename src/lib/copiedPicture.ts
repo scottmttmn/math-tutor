@@ -12,13 +12,18 @@ export async function loadCopiedPicture(): Promise<CopiedPicture | null> {
   return (await getSetting<CopiedPicture>(KEY)) ?? null;
 }
 
+/** The text copied ink leaves on the system clipboard, so Ctrl+V can tell it is still the latest copy. */
+export function inkClipboardText(picture: CopiedPicture): string | null {
+  return picture.png ? null : `Ink from Math Tutor (${picture.from})`;
+}
+
 /** Keeps a copy (replacing the last), and puts it on the system clipboard too where the browser allows it. */
 export async function copyPicture(picture: CopiedPicture): Promise<void> {
   await setSetting(KEY, picture);
   window.dispatchEvent(new Event(EVENT));
   if (!picture.png) {
     // Copied ink: the system clipboard gets text, so an image copied earlier no longer wins Ctrl+V.
-    try { await navigator.clipboard?.writeText?.(`Ink from Math Tutor (${picture.from})`); } catch { /* Paste in the rail still works. */ }
+    try { await navigator.clipboard?.writeText?.(inkClipboardText(picture) ?? ''); } catch { /* Paste in the rail still works. */ }
     return;
   }
   try {

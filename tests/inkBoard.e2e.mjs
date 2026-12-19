@@ -239,6 +239,19 @@ try {
   await waitCount('strokes', 4);
   for (let n = 0; n < 3; n += 1) await page.keyboard.press('ControlOrMeta+z');
   await waitCount('strokes', 3);
+  // Ctrl+V pastes the copied ink only while it is the latest copy: text copied since pastes nothing.
+  const pasteText = (text) => page.evaluate((value) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', value);
+    window.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data }));
+  }, text);
+  await pasteText('x^2 + 1');
+  await page.waitForTimeout(500);
+  assert.equal(await count('strokes'), 3, 'text copied after the ink pastes no ink');
+  await pasteText('Ink from Math Tutor (1 item from a board)');
+  await waitCount('strokes', 4);
+  await page.keyboard.press('ControlOrMeta+z');
+  await waitCount('strokes', 3);
   await lasso([[70, 170], [430, 170], [430, 260], [70, 260], [70, 170]]);
   await waitCount('selected', 1);
   await page.keyboard.press('Escape');
