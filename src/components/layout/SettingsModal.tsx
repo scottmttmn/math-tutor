@@ -3,23 +3,25 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ModelConfig, Provider } from '@/types';
-import { DEFAULT_ANTHROPIC_MODEL, DEFAULT_GEMINI_MODEL, GEMINI_BASE_URL, getModelConfig, isGeminiEndpoint, saveModelConfig } from '@/lib/modelConfig';
+import { DEFAULT_ANTHROPIC_MODEL, DEFAULT_GEMINI_MODEL, DEFAULT_GROQ_MODEL, DEFAULT_OPENAI_MODEL, GEMINI_BASE_URL, GROQ_BASE_URL, OPENAI_BASE_URL, getModelConfig, isGeminiEndpoint, isOpenAIEndpoint, saveModelConfig } from '@/lib/modelConfig';
 import { useChatGPTConnection } from '@/hooks/useChatGPTConnection';
 import { CHATGPT_DEFAULT_MODEL_PATTERN, CHATGPT_USAGE_URL } from '@/lib/constants';
 import { useAppUpdate } from '@/hooks/useAppUpdate';
 import { TUTOR_DIRECT } from '@/lib/tutorRequest';
 import { DEVICE_KEY_LABELS, deviceKeyName } from '@/lib/deviceKeys';
 import { useDeviceKey } from '@/hooks/useDeviceKey';
+import { useProviderModels } from '@/hooks/useProviderModels';
 import BackupSettings from './BackupSettings';
 import ErrorLogSettings from './ErrorLogSettings';
+import ModelPicker from './ModelPicker';
 
 const PRESETS: { label: string; provider: Provider; model: string; baseUrl: string }[] = [
   { label: 'Anthropic (Claude)', provider: 'anthropic', model: DEFAULT_ANTHROPIC_MODEL, baseUrl: '' },
   { label: 'ChatGPT plan (Sign in with ChatGPT)', provider: 'chatgpt', model: '', baseUrl: '' },
   { label: 'Google Gemini', provider: 'openai-compatible', model: DEFAULT_GEMINI_MODEL, baseUrl: GEMINI_BASE_URL },
-  { label: 'OpenAI', provider: 'openai-compatible', model: 'gpt-4o', baseUrl: 'https://api.openai.com/v1' },
-  { label: 'Groq', provider: 'openai-compatible', model: 'llama-3.3-70b-versatile', baseUrl: 'https://api.groq.com/openai/v1' },
-  { label: 'Ollama', provider: 'openai-compatible', model: 'llama3.2-vision', baseUrl: process.env.NEXT_PUBLIC_OLLAMA_BASE_URL ?? 'http://localhost:11434/v1' },
+  { label: 'OpenAI', provider: 'openai-compatible', model: DEFAULT_OPENAI_MODEL, baseUrl: OPENAI_BASE_URL },
+  { label: 'Groq', provider: 'openai-compatible', model: DEFAULT_GROQ_MODEL, baseUrl: GROQ_BASE_URL },
+  { label: 'Ollama', provider: 'openai-compatible', model: 'qwen3-vl', baseUrl: process.env.NEXT_PUBLIC_OLLAMA_BASE_URL ?? 'http://localhost:11434/v1' },
   { label: 'Custom', provider: 'openai-compatible', model: '', baseUrl: '' },
 ];
 function findPresetIndex(config: ModelConfig): number {
@@ -84,7 +86,12 @@ function SettingsForm({ onClose, saveOpenBoard }: { onClose: () => void; saveOpe
   const keyName = TUTOR_DIRECT ? deviceKeyName(config) : null;
   const deviceKey = useDeviceKey(keyName);
   const [keyDraft, setKeyDraft] = useState('');
+  // A pasted key lists the provider's models once its field is left, before it is saved.
+  const [pastedKey, setPastedKey] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Listed once the address field is left, so a half-typed address is never sent the key.
+  const [listedUrl, setListedUrl] = useState(config.baseUrl);
+  const catalog = useProviderModels({ ...config, baseUrl: listedUrl }, keyName ? { saved: deviceKey.saved, pasted: pastedKey } : null);
   const chatgpt = useChatGPTConnection(isChatGPT);
   const chatgptModels = chatgpt.status.models;
   // A saved plan model stays; otherwise use the default (see CHATGPT_DEFAULT_MODEL_PATTERN).
@@ -92,12 +99,17 @@ function SettingsForm({ onClose, saveOpenBoard }: { onClose: () => void; saveOpe
     ? config.model
     : (chatgptModels?.find((m) => CHATGPT_DEFAULT_MODEL_PATTERN.test(`${m.slug} ${m.displayName}`)) ?? chatgptModels?.[0])?.slug
       ?? '';
+  // The saved plan model, when the plan has dropped it.
+  const droppedModel = isChatGPT && chatgptModels?.length && config.model && chatgptModel !== config.model ? config.model : null;
   const canSaveChatGPT = !chatgpt.isLoading && chatgpt.status.status === 'connected'
     && chatgpt.status.sharing && Boolean(chatgptModel);
 
   const handlePresetChange = (idx: number) => {
     setPresetIdx(idx);
+    setKeyDraft('');
+    setPastedKey('');
     const preset = PRESETS[idx];
+    setListedUrl(preset.baseUrl);
     setConfig({
       provider: preset.provider,
       model: preset.provider === 'chatgpt' && config.provider !== 'chatgpt' ? '' : preset.model || config.model,
@@ -218,14 +230,16 @@ function SettingsForm({ onClose, saveOpenBoard }: { onClose: () => void; saveOpe
           ))}
         </select>
       ) : (
-        <input
-          id="tutor-model"
-          type="text"
-          value={config.model}
-          onChange={(e) => setConfig({ ...config, model: e.target.value })}
-          placeholder="Model name"
-          className="w-full mb-4 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
+        <ModelPicker
+          key={presetIdx}
+          model={config.model}
+          catalog={catalog}
+          onChange={(model) => setConfig({ ...config, model })}
+          readsImagesUnknown={isOpenAICompatible && !isGeminiEndpoint(config.baseUrl) && !isOpenAIEndpoint(config.baseUrl)}
         />
+      )}
+      {droppedModel && (
+        <p className="text-xs text-gray-600 -mt-3 mb-4">Your plan no longer lists {droppedModel}. Save to use the model above.</p>
       )}
 
       {/* Base URL (all non-Anthropic providers) */}
@@ -236,6 +250,7 @@ function SettingsForm({ onClose, saveOpenBoard }: { onClose: () => void; saveOpe
             type="text"
             value={config.baseUrl}
             onChange={(e) => setConfig({ ...config, baseUrl: e.target.value })}
+            onBlur={() => setListedUrl(config.baseUrl.trim())}
             placeholder="http://192.168.x.x:11434/v1"
             className="w-full mb-4 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
           />
@@ -251,6 +266,7 @@ function SettingsForm({ onClose, saveOpenBoard }: { onClose: () => void; saveOpe
             autoComplete="off"
             value={keyDraft}
             onChange={(e) => { setKeyDraft(e.target.value); setSaveError(null); }}
+            onBlur={() => setPastedKey(keyDraft.trim())}
             placeholder={deviceKey.saved ? 'Saved. Paste a new key to replace it' : 'Paste your key'}
             className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-gray-900"
           />
@@ -278,7 +294,7 @@ function SettingsForm({ onClose, saveOpenBoard }: { onClose: () => void; saveOpe
         </p>
       )}
       {config.provider !== 'chatgpt' && isGeminiEndpoint(config.baseUrl) && <p className="text-xs text-gray-500 mb-4">
-        Flash models automatically fall back through older Flash models, then Flash-Lite, when a quota is exhausted. Replies identify any fallback used.
+        Hydrogen and the Flash models automatically fall back through older Flash models, then Flash-Lite, when a quota is exhausted. Replies identify any fallback used.
       </p>}
 
       <div className="flex justify-end gap-2 mt-2">

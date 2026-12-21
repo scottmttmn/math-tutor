@@ -2,7 +2,7 @@
 // transcription, and scores it against the answer key.
 //
 //   node scripts/handwriting/run.mjs [--pages <dir with pages.json>] [--images <dir>] \
-//     [--models anthropic:claude-sonnet-5-5,gemini:gemini-3.8-flash,chatgpt:luna] [--out <dir>] \
+//     [--models anthropic:claude-sonnet-5-6,gemini:gemini-4-hydrogen,chatgpt:luna] [--out <dir>] \
 //     [--app http://localhost:3000]
 //
 // --pages defaults to tests/handwriting, Scott's handwritten set. Images are <page-id>.png in
@@ -32,8 +32,8 @@ const OPENAI_COMPATIBLE = {
 };
 
 const DEFAULT_MODELS = [
-  'anthropic:claude-sonnet-5-5', 'anthropic:claude-opus-5-5', 'gemini:gemini-3.8-flash', 'openai:gpt-4o',
-  'chatgpt:luna', 'chatgpt:sol-6.1',
+  'anthropic:claude-sonnet-5-6', 'anthropic:claude-opus-5-6', 'gemini:gemini-4-hydrogen', 'openai:gpt-6.2-sol',
+  'chatgpt:luna', 'chatgpt:sol-6.2',
 ].join(',');
 
 // Thinking models (Gemini 3.x) spend part of this on reasoning, so leave plenty for the answer.
@@ -86,7 +86,7 @@ async function transcribe(provider, model, base64, app) {
   const client = new OpenAI({ apiKey, baseURL: settings.baseURL });
   const reply = await client.chat.completions.create({
     model,
-    max_tokens: MAX_TOKENS,
+    ...(provider === 'openai' ? { max_completion_tokens: MAX_TOKENS } : { max_tokens: MAX_TOKENS }),
     messages: [{ role: 'user', content: [
       { type: 'image_url', image_url: { url: `data:image/png;base64,${base64}` } },
       { type: 'text', text: PROMPT },

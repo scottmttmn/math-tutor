@@ -7,12 +7,12 @@ test('Gemini quotas skip blocked models and reset daily quotas at Pacific midnig
   let now = Date.parse('2026-09-30T06:59:00Z'); // 11:59pm Pacific.
   const router = createGeminiFallback(() => now);
   router.exhausted('gemini-3.8-flash', new Error('GenerateRequestsPerDayPerProjectPerModel'));
-  assert.equal(router.candidates('gemini-3.8-flash')[0], 'gemini-3.7-flash');
+  assert.equal(router.candidates('gemini-3.8-flash')[0], 'gemini-3.6-flash');
   now += 60_000;
   assert.equal(router.candidates('gemini-3.8-flash')[0], 'gemini-3.8-flash');
   router.exhausted('gemini-3.8-flash', new Error('minute quota'));
   now += 59_999;
-  assert.equal(router.candidates('gemini-3.8-flash')[0], 'gemini-3.7-flash');
+  assert.equal(router.candidates('gemini-3.8-flash')[0], 'gemini-3.6-flash');
   now += 1;
   assert.equal(router.candidates('gemini-3.8-flash')[0], 'gemini-3.8-flash');
   assert.deepEqual(router.candidates('my-custom-model'), ['my-custom-model']);
@@ -34,20 +34,20 @@ for (const scenario of ['quota', 'all exhausted', 'authentication', 'partial']) 
       const text = await (await request(settings)).text();
       assert.equal(clients[0].maxRetries, 0);
       if (scenario === 'quota') {
-        assert.deepEqual(calls.map((call) => call.model), ['gemini-3.8-flash', 'gemini-3.7-flash']);
-        assert.match(text, /"type":"model","model":"gemini-3.7-flash"/);
+        assert.deepEqual(calls.map((call) => call.model), ['gemini-3.8-flash', 'gemini-3.6-flash']);
+        assert.match(text, /"type":"model","model":"gemini-3.6-flash"/);
         assert.match(text, /message_stop/);
         assert.deepEqual(calls[0].messages, calls[1].messages);
         assert.match(calls[1].messages[0].content, /The answer is theirs to find/);
         advanceTime();
         await (await request(settings)).text();
-        assert.equal(calls[2].model, 'gemini-3.7-flash');
+        assert.equal(calls[2].model, 'gemini-3.6-flash');
       } else if (scenario === 'all exhausted') {
-        assert.equal(calls.length, 6);
+        assert.equal(calls.length, 4);
         assert.match(text, /Gemini quota is exhausted/);
         advanceTime();
         await (await request(settings)).text();
-        assert.equal(calls.length, 6);
+        assert.equal(calls.length, 4);
       } else {
         assert.equal(calls.length, 1);
         assert.match(text, /"type":"error"/);
@@ -180,7 +180,14 @@ test('saved Gemini preset moves to the current model without changing custom cho
     const { getModelConfig, isGeminiEndpoint, GEMINI_BASE_URL } = load('src/lib/modelConfig.ts');
     const saved = { provider: 'openai-compatible', model: 'gemini-3-flash', baseUrl: GEMINI_BASE_URL };
     values.set('mathTutor_modelConfig', JSON.stringify(saved));
-    assert.equal(getModelConfig().model, 'gemini-3.8-flash');
+    assert.equal(getModelConfig().model, 'gemini-4-hydrogen');
+    // Shut-down presets move on; a model still served stays as picked.
+    values.set('mathTutor_modelConfig', JSON.stringify({ ...saved, model: 'gpt-4o', baseUrl: 'https://api.openai.com/v1' }));
+    assert.equal(getModelConfig().model, 'gpt-6.2-sol');
+    values.set('mathTutor_modelConfig', JSON.stringify({ ...saved, model: 'llama-3.3-70b-versatile', baseUrl: 'https://api.groq.com/openai/v1' }));
+    assert.equal(getModelConfig().model, 'qwen/qwen3.8-27b');
+    values.set('mathTutor_modelConfig', JSON.stringify({ provider: 'anthropic', model: 'claude-sonnet-5-5', baseUrl: '' }));
+    assert.equal(getModelConfig().model, 'claude-sonnet-5-5');
     values.set('mathTutor_modelConfig', JSON.stringify({ ...saved, model: 'gemini-custom' }));
     assert.equal(getModelConfig().model, 'gemini-custom');
     values.set('mathTutor_modelConfig', JSON.stringify({ ...saved, baseUrl: 'https://generativelanguage.googleapis.com.evil.test/v1beta/openai/' }));
@@ -190,6 +197,32 @@ test('saved Gemini preset moves to the current model without changing custom cho
     delete global.window;
     delete global.localStorage;
   }
+});
+
+test('OpenAI gets max_completion_tokens, and a model it dropped is named as the problem', async () => {
+  const { request, calls } = routeHarness(false, () => { throw Object.assign(new Error('404 The model `gpt-4o` does not exist'), { status: 404 }); });
+  const text = await (await request({ modelConfig: { provider: 'openai-compatible', model: 'gpt-4o', baseUrl: 'https://api.openai.com/v1' } })).text();
+  assert.equal(calls[0].max_completion_tokens, 16000);
+  assert.equal(calls[0].max_tokens, undefined);
+  assert.match(text, /no longer offers this model/);
+});
+
+test('a provider\'s model list keeps what could be the tutor, newest first', async () => {
+  const listed = (models) => ({
+    '@anthropic-ai/sdk': class { models = { list: async function* () { yield* models; } }; },
+    openai: class { models = { list: async function* () { yield* models; } }; },
+  });
+  const list = async (models, config) => (await load('src/lib/providerModels.ts', listed(models)).listProviderModels({ model: '', ...config }, { apiKey: 'key', source: 'server' }));
+  assert.deepEqual(await list([{ id: 'claude-opus-5-6', display_name: 'Claude Opus 5.6' }], { provider: 'anthropic', baseUrl: '' }), [{ id: 'claude-opus-5-6', name: 'Claude Opus 5.6' }]);
+  const ids = async (models, baseUrl) => (await list(models, { provider: 'openai-compatible', baseUrl })).map(({ id }) => id);
+  assert.deepEqual(await ids([
+    { id: 'gpt-6.1-sol', created: 1 }, { id: 'gpt-6.3-astra', created: 3 }, { id: 'gpt-6.2-sol', created: 2 }, { id: 'gpt-6.2-sol-2026-11-17', created: 2 },
+    { id: 'gpt-realtime-2', created: 4 }, { id: 'gpt-4o-transcribe', created: 4 }, { id: 'gpt-3.5-turbo', created: 0 }, { id: 'text-embedding-3-large', created: 1 },
+  ], 'https://api.openai.com/v1'), ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-sol']);
+  assert.deepEqual(await ids([
+    { id: 'models/gemini-3.8-flash' }, { id: 'models/gemini-4-hydrogen' }, { id: 'models/gemini-4-live' }, { id: 'models/gemini-embedding-2' }, { id: 'models/lyria-4' },
+  ], 'https://generativelanguage.googleapis.com/v1beta/openai/'), ['gemini-4-hydrogen', 'gemini-3.8-flash']);
+  assert.deepEqual(await ids([{ id: 'qwen3-vl:latest', created: 1 }, { id: 'nomic-embed-text', created: 2 }], 'http://localhost:11434/v1'), ['qwen3-vl:latest']);
 });
 
 test('Gemini uses its own key and request options; another compatible provider keeps its settings', async () => {

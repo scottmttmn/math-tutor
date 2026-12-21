@@ -103,6 +103,8 @@ The tutor drawer's choices are Hint / Check my work / Feedback for Problems and 
 
 On wide screens the PDF page and its board share the space beside the tutor, keeping the board's controls out of the conversation.
 
+**Settings → Tutor** lists the models each provider offers now (the ChatGPT plan's come from the signed-in account), with **Type a name…** for any other.
+
 ### Tutor memory and check-ins
 
 **Tutor memory** holds About you, optional self-ratings, editable tutor topic notes, Favorites and the tutor's notebook. The tutor can update notes at the end of a reply when the work teaches it something; these are not automatic summaries of every session. The profile is kept locally, included in backups and shared with questions when enabled; the student can inspect what the tutor reads.
