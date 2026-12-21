@@ -52,6 +52,9 @@ function friendlyChatGPTError(error: unknown): string {
   if (error instanceof ChatGPTError && error.code === 'subscription_sharing_usage_limit_exceeded') {
     return `You've reached a ChatGPT usage limit, either for your plan or for this app. Check your usage and limits at ${CHATGPT_USAGE_URL}`;
   }
+  if (error instanceof ChatGPTError && (error.status === 404 || error.code === 'model_not_found')) {
+    return 'Your ChatGPT plan no longer offers this model. Pick another in Settings → Tutor.';
+  }
   return error instanceof Error ? error.message : String(error);
 }
 

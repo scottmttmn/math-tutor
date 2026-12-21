@@ -1,6 +1,7 @@
-import { CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { registerPlugin } from '@capacitor/core';
 import { ChatGPTError, createChatGPT, setRemoteFetch } from '@/lib/siwc';
 import type { CallbackListener, ChatGPTClient, CredentialStore } from '@/lib/siwc';
+import { nativeFetch } from '@/lib/nativeFetch';
 import type { ChatGPTSignInPlugin, DeviceKeysPlugin } from '@/types';
 
 // Sign in with ChatGPT in the Android app: OpenAI's SDK (src/lib/siwc) running in the WebView,
@@ -39,33 +40,6 @@ const deviceFetch: typeof fetch = async (input, init = {}) => {
   if (origin !== AUTH_ORIGIN && origin !== API_ORIGIN) return fetch(input, init);
   return nativeFetch(url, init);
 };
-
-async function nativeFetch(url: string, init: RequestInit): Promise<Response> {
-  const signal = init.signal ?? undefined;
-  signal?.throwIfAborted();
-  const headers: Record<string, string> = {};
-  new Headers(init.headers).forEach((value, name) => { headers[name] = value; });
-  const request = CapacitorHttp.request({
-    url,
-    method: init.method ?? 'GET',
-    headers,
-    ...(init.body !== undefined && init.body !== null ? { data: String(init.body) } : {}),
-    responseType: 'text',
-    disableRedirects: true,
-    connectTimeout: 15_000,
-    // A tutor reply can think for a while before its first word.
-    readTimeout: 180_000,
-  });
-  const aborted = new Promise<never>((_, reject) => {
-    signal?.addEventListener('abort', () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError')), { once: true });
-  });
-  const response = await Promise.race([request, aborted]);
-  const body = typeof response.data === 'string' ? response.data : JSON.stringify(response.data ?? null);
-  // Bytes, not a string: a string body would add Content-Type text/plain where OpenAI sent none,
-  // and the SDK only takes a reply stream that is text/event-stream or unlabelled.
-  const bytes = response.status === 204 || response.status === 304 ? null : new TextEncoder().encode(body);
-  return new Response(bytes, { status: response.status, headers: response.headers });
-}
 
 interface SavedConnection {
   hostId: string;

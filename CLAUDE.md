@@ -31,6 +31,7 @@ src/
 ├── app/
 │   ├── api/tutor/route.ts     # Streaming API endpoint: server keys, request gate, ChatGPT plan (prompts and providers are in lib)
 │   ├── api/chatgpt/route.ts   # Sign in with ChatGPT: status, sign-in, sign-out
+│   ├── api/models/route.ts    # The models a provider offers now, for Settings
 │   ├── api/transcribe/route.ts# One image read by the ChatGPT plan (used by the handwriting test)
 │   ├── page.tsx               # Home, the library's top level: Continue, folders, books outside folders, free boards
 │   ├── board/page.tsx         # A free board (renders AppShell; ?new=problem|note starts one)
@@ -55,6 +56,7 @@ src/
 │   │   ├── BackupSettings.tsx # Settings' Backup tab: folder backup, download, restore, storage status
 │   │   ├── ErrorLogSettings.tsx # Settings' Errors tab: the device's error log, Copy all, Save as file, Clear
 │   │   ├── ErrorRecorder.tsx  # Starts the error log on every page (root layout)
+│   │   ├── ModelPicker.tsx    # Settings' model: the provider's own list, or a typed name
 │   │   └── SettingsModal.tsx  # Settings: Tutor tab (model/provider, defines PRESETS array), Backup and Errors tabs
 │   ├── workspace/
 │   │   ├── DrawingCanvas.tsx  # Client-only wrapper around InkBoard; defines DrawingCanvasHandle
@@ -110,6 +112,7 @@ src/
 │   ├── useBooxInk.ts          # The ink board on BOOX: Onyx's pen draws the pen tool, strokes/erasing handed over, fast mode, refresh
 │   ├── useDeviceToggle.ts     # deviceToggle(key): an on/off choice remembered per device
 │   ├── useInkBoardChoice.ts   # Board → Scratch out to erase, a device choice
+│   ├── useProviderModels.ts   # The chosen provider's current models for Settings
 │   ├── useAddPdfs.ts          # Adds PDFs to the library (AppBar's Add a PDF, a drop on Home)
 │   └── useChatGPTConnection.ts# Sign in with ChatGPT state for SettingsModal
 ├── lib/
@@ -138,7 +141,10 @@ src/
 │   ├── zip.ts                 # Minimal stored (uncompressed) ZIP writer and reader
 │   ├── exportBoard.ts         # Save a board as PNG, or a one-page PDF written around a JPEG
 │   ├── texWriteUp.ts          # TeX write-up: the .tex document, cleaning the reply, blocks/inline for the preview
-│   ├── modelConfig.ts         # localStorage get/set for ModelConfig
+│   ├── modelConfig.ts         # localStorage get/set for ModelConfig, default models, replacements for shut-down ones
+│   ├── providerModels.ts      # Asks a provider for its models (server or tablet) and keeps those that could be the tutor
+│   ├── modelCatalog.ts        # requestModels: /api/models, or in the Android build providerModels.ts
+│   ├── nativeFetch.ts         # Android app: fetch through Android's own HTTP client
 │   ├── chatgpt.ts             # Server-only Sign in with ChatGPT client + OS-keychain token encryption
 │   ├── chatgptPlan.ts         # ChatGPT plan for server and tablet: Settings' status/actions, the tutor's reply stream
 │   ├── chatgptDevice.ts       # Android app: the Sign in with ChatGPT client on the tablet (loopback plugin, DeviceKeys, CapacitorHttp)
@@ -328,7 +334,7 @@ npm run start  # Production server
 npm run lint   # ESLint
 npm run typecheck  # tsc --noEmit
 npm test       # Unit tests
-npm run test:e2e   # Browser tests (boards, tutor chat, Shelf, Shelf reading, backup, tutor memory, check-in, TeX write-up, pen test, BOOX pen test, ink board, BOOX ink board, BOOX page ink, error log, notebook pages, marked problems, quiet checks; `npm run test:android:e2e` checks the Android bundle in out/); needs `npm run start -- -p 3100` running
+npm run test:e2e   # Browser tests (boards, tutor chat, Shelf, Shelf reading, backup, tutor memory, check-in, TeX write-up, pen test, BOOX pen test, ink board, BOOX ink board, BOOX page ink, error log, notebook pages, marked problems, quiet checks, model settings; `npm run test:android:e2e` checks the Android bundle in out/); needs `npm run start -- -p 3100` running
 npm run handwriting  # Handwriting test: transcribe tests/handwriting/wacom/<page-id>.png with each model, score against tests/handwriting/pages.json (results in tests/handwriting/results/, gitignored). chatgpt:<model> entries go through the running app's /api/transcribe, so start the app and sign in first
 ```
 
@@ -420,17 +426,19 @@ Configured via `SettingsModal` and stored in `localStorage`. Provider presets ar
 
 | Provider | SDK Used | Default Model | Base URL |
 |---|---|---|---|
-| Anthropic (Claude) | `@anthropic-ai/sdk` | `claude-sonnet-5-5` | Default (api.anthropic.com) |
+| Anthropic (Claude) | `@anthropic-ai/sdk` | `claude-sonnet-5-6` | Default (api.anthropic.com) |
 | ChatGPT plan | vendored `src/lib/siwc` | First listed model matching `CHATGPT_DEFAULT_MODEL_PATTERN` (Sol; Luna invented content in the handwriting test), else the first listed | `https://api.openai.com/v1/responses` (fixed) |
-| OpenAI | `openai` (compat) | `gpt-4o` | `https://api.openai.com/v1` |
-| Google Gemini | `openai` (compat) | `gemini-3.8-flash` | `https://generativelanguage.googleapis.com/v1beta/openai/` |
-| Groq | `openai` (compat) | `llama-3.3-70b-versatile` | `https://api.groq.com/openai/v1` |
-| Ollama | `openai` (compat) | `llama3.2-vision` | `NEXT_PUBLIC_OLLAMA_BASE_URL` ?? `http://localhost:11434/v1` |
+| OpenAI | `openai` (compat) | `gpt-6.2-sol` | `https://api.openai.com/v1` |
+| Google Gemini | `openai` (compat) | `gemini-4-hydrogen` | `https://generativelanguage.googleapis.com/v1beta/openai/` |
+| Groq | `openai` (compat) | `qwen/qwen3.8-27b` | `https://api.groq.com/openai/v1` |
+| Ollama | `openai` (compat) | `qwen3-vl` | `NEXT_PUBLIC_OLLAMA_BASE_URL` ?? `http://localhost:11434/v1` |
 | Custom | `openai` (compat) | User-specified | User-specified |
 
 The Base URL field is editable for **every** OpenAI-compatible provider (not just Custom), so a remote Ollama or a proxy can be pointed at without picking Custom.
 
-Default model config (when nothing is saved in localStorage): `anthropic` / `claude-sonnet-5-5`.
+Default model config (when nothing is saved in localStorage): `anthropic` / `claude-sonnet-5-6`.
+
+**Model lists are live** (2026-12-21, Scott: "based on what is available"): `ModelPicker` offers what the provider itself lists (`listProviderModels`: `GET /models` through `/api/models`, or from the tablet with the saved or just-pasted key), filtered by `isTutorModel` to models that could be the tutor, with **Type a name…** for any other; while there is no list (no key, offline) the field is typed as before. The address and key are only used once their fields are left, so a half-typed address never gets the key. The ChatGPT plan's list has always been the account's own; a saved plan model it has dropped is named under the picker. `modelConfig.ts`'s `replacedModel` moves saved settings only off presets that were shut down (or have a date), so a model picked on purpose stays. Only the defaults need updating by hand. OpenAI itself gets `max_completion_tokens` (its thinking models refuse `max_tokens`); other compatible servers get `max_tokens`.
 
 ---
 

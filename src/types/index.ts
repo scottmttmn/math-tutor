@@ -396,6 +396,18 @@ export interface ModelConfig {
   baseUrl: string;
 }
 
+/** A model a provider offers now, as Settings lists it. */
+export interface ProviderModel {
+  id: string;
+  name: string;
+}
+
+/** What /api/models answers: the provider's models, or why they can't be listed. */
+export interface ProviderModelList {
+  models?: ProviderModel[];
+  error?: string;
+}
+
 // === Sign in with ChatGPT Types ===
 
 export interface ChatGPTModelOption {
