@@ -6,6 +6,7 @@ export const GEMINI_MODELS = [
 
 // Older names Google answers with another model; a saved one keeps that model's place in the order.
 const ANSWERED_BY: Record<string, string> = { 'gemini-3.7-flash': 'gemini-3.8-flash', 'gemini-3.5-flash': 'gemini-3.6-flash' };
+export const servedGeminiModel = (model: string): string => ANSWERED_BY[model] ?? model;
 
 export function isQuotaError(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'status' in error && error.status === 429;
@@ -24,7 +25,7 @@ export function createGeminiFallback(now = Date.now) {
   const blockedUntil = new Map<string, number>();
   return {
     candidates(saved: string) {
-      const preferred = ANSWERED_BY[saved] ?? saved;
+      const preferred = servedGeminiModel(saved);
       const index = GEMINI_MODELS.indexOf(preferred);
       const models = index < 0 ? [preferred] : GEMINI_MODELS.slice(index);
       return models.filter((model) => (blockedUntil.get(model) ?? 0) <= now());

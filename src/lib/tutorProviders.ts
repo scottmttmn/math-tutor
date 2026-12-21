@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import type { ApiKeySource, ModelConfig, TokenUsage, TutorPlan, TutorStreamEvent } from '@/types';
 import { isGeminiEndpoint, isOpenAIEndpoint } from '@/lib/modelConfig';
-import { createGeminiFallback, isQuotaError } from '@/lib/geminiFallback';
+import { createGeminiFallback, isQuotaError, servedGeminiModel } from '@/lib/geminiFallback';
 import { latestUserParts } from '@/lib/tutorPrompt';
 
 // The API-key providers, streamed as the tutor's SSE events. The server route runs these with keys
@@ -250,7 +250,7 @@ export function streamOpenAIResponse(modelConfig: ModelConfig, plan: TutorPlan, 
               usage = compatibleUsage(chunk) ?? usage;
               const delta = chunk.choices[0]?.delta?.content;
               if (delta) {
-                if (!emittedText && model !== modelConfig.model) {
+                if (!emittedText && isGemini && model !== servedGeminiModel(modelConfig.model)) {
                   controller.enqueue(sse({ type: 'model', model }));
                 }
                 emittedText = true;

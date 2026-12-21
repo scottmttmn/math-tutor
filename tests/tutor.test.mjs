@@ -201,6 +201,19 @@ test('saved Gemini preset moves to the current model without changing custom cho
   }
 });
 
+test('an older Gemini name answered by its successor is not called a quota fallback', async () => {
+  const previous = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  try {
+    const { request, calls } = routeHarness();
+    const text = await (await request({ modelConfig: { provider: 'openai-compatible', model: 'gemini-3.7-flash', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/' } })).text();
+    assert.equal(calls[0].model, 'gemini-3.8-flash');
+    assert.doesNotMatch(text, /"type":"model"/);
+  } finally {
+    if (previous === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = previous;
+  }
+});
+
 test('OpenAI gets max_completion_tokens, and a model it dropped is named as the problem', async () => {
   const { request, calls } = routeHarness(false, () => { throw Object.assign(new Error('404 The model `gpt-4o` does not exist'), { status: 404 }); });
   const text = await (await request({ modelConfig: { provider: 'openai-compatible', model: 'gpt-4o', baseUrl: 'https://api.openai.com/v1' } })).text();
