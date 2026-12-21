@@ -8,6 +8,8 @@ const requests = [];
 const browserErrors = [];
 
 const provider = createServer(async (req, res) => {
+  // Settings lists the provider's models.
+  if (req.method === 'GET') return res.setHeader('Content-Type', 'application/json').end(JSON.stringify({ object: 'list', data: [{ id: 'test', object: 'model' }] }));
   let raw = '';
   for await (const part of req) raw += part;
   requests.push(JSON.parse(raw));
