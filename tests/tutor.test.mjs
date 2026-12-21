@@ -16,6 +16,8 @@ test('Gemini quotas skip blocked models and reset daily quotas at Pacific midnig
   now += 1;
   assert.equal(router.candidates('gemini-3.8-flash')[0], 'gemini-3.8-flash');
   assert.deepEqual(router.candidates('my-custom-model'), ['my-custom-model']);
+  assert.deepEqual(router.candidates('gemini-3.7-flash'), router.candidates('gemini-3.8-flash'));
+  assert.deepEqual(router.candidates('gemini-3.5-flash'), ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']);
 });
 
 for (const scenario of ['quota', 'all exhausted', 'authentication', 'partial']) {
