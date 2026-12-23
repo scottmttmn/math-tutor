@@ -403,7 +403,7 @@ test('ChatGPT preserves reference and board messages as history and memory chang
   const modelConfig = { provider: 'chatgpt', model: 'gpt-6.1-sol', baseUrl: '' };
   const body = {
     modelConfig, problemStatement: 'Find x.', canvasImage: 'board', problemImage: 'figure', canvasDetails: ['detail'],
-    bookContext: { title: 'Book', fromPage: 1, toPage: 2, text: 'Definitions' },
+    bookContext: { title: 'Book', fromPage: 'xii', toPage: '2', text: 'Definitions' },
     takeNotes: true, chatHistory: [], userQuestion: 'Check my work.',
   };
   const send = async (changes = {}, model = modelConfig.model) => {
@@ -421,6 +421,7 @@ test('ChatGPT preserves reference and board messages as history and memory chang
   assert.deepEqual(second.input.at(-1), { role: 'user', content: 'Explain that step.' });
   assert.doesNotMatch(JSON.stringify(second.input.slice(2)), /prompt_cache_breakpoint|input_image/);
   const changed = await send({ canvasImage: 'new selection', canvasDetails: ['new detail'] });
+  assert.match(JSON.stringify(first.input[0]), /pages xii–2/, 'printed page numbers');
   assert.deepEqual(first.input[0], changed.input[0], 'book pages still match when the board changes');
   assert.notDeepEqual(first.input[1], changed.input[1]);
   assert.match(JSON.stringify(changed.input[1]), /new selection/);

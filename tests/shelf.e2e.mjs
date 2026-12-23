@@ -325,6 +325,13 @@ try {
   // Removing a mark removes its board.
   await page.getByRole('button', { name: 'More for Exercise 1' }).click();
   await page.getByRole('menuitem', { name: 'Remove exercise' }).click();
+  // It asks first; Keep leaves the board as it was.
+  await page.getByText('Remove it and its work?', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Keep', exact: true }).click();
+  await exerciseHeading('Exercise 1').waitFor();
+  await page.getByRole('button', { name: 'More for Exercise 1' }).click();
+  await page.getByRole('menuitem', { name: 'Remove exercise' }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await page.getByRole('tab', { name: 'Your list', exact: true }).waitFor();
   // The board closes before the mark's removal is written, so wait for the mark to go.
   await page.getByRole('button', { name: 'Open Exercise 1' }).waitFor({ state: 'detached' });
@@ -418,6 +425,8 @@ try {
   await exerciseHeading('Problem 4').waitFor();
   await page.getByRole('button', { name: 'More for Problem 4' }).click();
   await page.getByRole('menuitem', { name: 'Remove exercise' }).click();
+  await page.getByText('Remove it from this board? The writing stays.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await exerciseHeading('Problem 3').waitFor();
   await page.getByRole('button', { name: 'Open Problem 4' }).waitFor({ state: 'detached' });
   assert.deepEqual((await onBoard.getByRole('button').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ')), ['Problem 3', 'Problem 5 (solved)']);
@@ -475,6 +484,7 @@ try {
   await page.getByRole('button', { name: 'Open Long one' }).waitFor();
   await page.getByRole('button', { name: 'More for Long one' }).click();
   await page.getByRole('menuitem', { name: 'Remove exercise' }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await page.getByRole('button', { name: 'Open Long one' }).waitFor({ state: 'detached' });
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Algebra drills' }).click();
   await page.getByRole('heading', { name: 'Algebra drills', exact: true }).waitFor();

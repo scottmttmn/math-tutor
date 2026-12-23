@@ -74,7 +74,12 @@ export async function loadRecoveredSession(id: string): Promise<Session | undefi
       if (recovery.id === id && Array.isArray(recovery.canvasStrokes) && Array.isArray(recovery.chatHistory)
         && Number.isFinite(recovery.updatedAt) && (!saved || recovery.updatedAt >= saved.updatedAt)) {
         const whole = withSavedPictures(recovery, saved);
-        return saved?.canvasImageBlob ? { ...whole, canvasImageBlob: saved.canvasImageBlob } : whole;
+        // The board that staged it doesn't write its thumbnail (a Blob) or the name given on Home.
+        return {
+          ...whole,
+          ...(saved?.canvasImageBlob ? { canvasImageBlob: saved.canvasImageBlob } : {}),
+          ...(saved?.customTitle && whole.customTitle === undefined ? { customTitle: saved.customTitle } : {}),
+        };
       }
     } catch { /* Ignore an invalid recovery record; keep the durable session. */ }
   }

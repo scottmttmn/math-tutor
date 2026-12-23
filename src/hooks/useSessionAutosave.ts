@@ -180,6 +180,7 @@ export function useSessionAutosave(canvasHandle: RefObject<DrawingCanvasHandle |
         paper: session.paper,
         problems: session.problems,
         currentProblem: session.currentProblem,
+        customTitle: session.customTitle,
       });
       canvasDispatch({ type: 'LOAD', document: session.canvasDocument, strokes: session.canvasStrokes, ink: session.ink });
     } else {

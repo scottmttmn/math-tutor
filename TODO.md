@@ -1,6 +1,6 @@
 # TODO
 
-Reviewed against the app on 2026-11-15.
+Reviewed against the app on 2026-12-23 ([audit](https://claude.ai/artifact/VBjsMb4HiBoaeZdxWxsNZj)).
 
 Goal: a great math notebook on its own, even for someone who never uses the AI tutor. The audience is the self-motivated learner who enjoys math, at any level.
 
@@ -8,18 +8,20 @@ Designed around the tablet: the Android app on a BOOX Go 10.3 (black and white e
 
 Every change goes through a branch and a PR (see CLAUDE.md, "Workflow and CI"). How each feature works is described in CLAUDE.md; this file is only the order of work.
 
-## Order of work (agreed 2026-11-15)
+## Order of work (proposed 2026-12-23; step 1 agreed)
 
-1. **Settle it.** No new features until the app holds up through long sessions.
-2. **Close the loop.** Bring recorded work back to the learner, on Home.
-3. **Notebook depth**, only as use shows it is missed.
-4. **Not now**: see the end of this file.
+1. **Settle it.** The audit's small fixes (done) and what is still rough on the tablet. A new log of the app being killed comes before anything else.
+2. **Make a problem one thing**, whether it is a free board, a PDF exercise or marked in a notebook.
+3. **Close the loop.** Bring recorded work back to the learner, on Home.
+4. **Notebook depth**, only as use shows it is missed.
+5. **Not now**: see the end of this file.
 
 ## 1. Settle it
 
 - [ ] **App kills on the tablet.** Every exit in the 2026-11-13 log was the app killed while in front, with no reason from Android. The memory work (pictures stored apart from boards, light autosave, backup reading only changed boards, PDFs read in parts) is in, but not yet confirmed on the device. Needed: a Settings → Errors log after a kill on a current build ("Last noted … before" says what was open). If kills continue, next is folder backup, which still rewrites all of a board's pictures into its file on each change (backup version 3: pictures as their own files).
 - [x] When the page's process dies, the app starts its page again at Home instead of closing (a second loss within a minute still closes it). Not yet seen on the device.
 - [x] **Board → Pinch to zoom**, a device choice: off, two fingers only scroll.
+- [x] Audit fixes: removing an exercise asks first; one name on Home and on the board; Mark solved reads the same at every width, and the Problem icon is no longer a tick; folder counts include problems marked in notebooks; printed page numbers everywhere; Retry when a PDF exercise can't be saved.
 - [ ] Marking an exercise in a PDF and naming it takes too many steps; look for fewer.
 - [ ] Notebooks whose pages were widened by writing at the edge (before 2026-11-15) stay wide. Offer a way to bring one back to the normal width if it bothers.
 - [ ] ChatGPT-plan replies arrive whole on the tablet, not streamed (requests go through the native HTTP path). Stream them natively.
@@ -27,7 +29,13 @@ Every change goes through a branch and a PR (see CLAUDE.md, "Workflow and CI"). 
 - [ ] Long-session check on the device: erasing, lasso, undo, page turns and reading for an hour or more without lag building up.
 - [ ] Decide whether the pen's ink choices should be fewer on the monochrome screen.
 
-## 2. Close the loop
+## 2. Make a problem one thing
+
+- [ ] The same actions and rules for a free board, a PDF exercise and a marked problem: rename, solve, favorite, remove, TeX write-up.
+- [ ] A PDF page's tools match the board's (sizes and inks, Redo, order and names).
+- [ ] The same words for the same things across Home, the board and the reader.
+
+## 3. Close the loop
 
 The app records solved and unfinished problems, the tutor's second-look flags, favorites and topic notes. Home only lists them. Everything here shows on Home or in Tutor memory, never on the board (Scott: not distracting). Design as a mockup first.
 
@@ -37,7 +45,7 @@ The app records solved and unfinished problems, the tutor's second-look flags, f
 - [ ] **Another like this** on a board (a new board with a similar problem), then a typeset copy of a tutor's problem to **Put on board**.
 - [ ] **Check me on this topic** from one topic's row in Tutor memory. The multi-topic check-in is built.
 
-## 3. Notebook depth
+## 4. Notebook depth
 
 - [ ] Marked problems listed under their book and section (a notebook tied to a text).
 - [ ] Straightening lines (ink board step 8).
@@ -50,7 +58,7 @@ The app records solved and unfinished problems, the tutor's second-look flags, f
 - [ ] TeX write-up: drawings as images (now `\fbox{Figure: …}`), and on boards opened from PDF marks.
 - [ ] Contextual tutor cards beside the selected work, as a design step. The lasso's Hint · Check already asks about a selection.
 
-## 4. Not now
+## 5. Not now
 
 - A new name for the app.
 - DRM-free EPUB as texts. Reflow needs a different approach to marks, ink anchors and page references. The workaround is converting to PDF.

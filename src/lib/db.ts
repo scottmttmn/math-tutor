@@ -273,6 +273,18 @@ export async function renameSession(id: string, name: string) {
   changed();
 }
 
+/** Changes a saved session's names or text in place; its drawing and pictures stay as stored. Nothing is written if it isn't saved. */
+export async function changeSession(id: string, change: (saved: StoredSession) => StoredSession) {
+  touched(id);
+  const db = await getDB();
+  const tx = db.transaction('sessions', 'readwrite');
+  const existing = await tx.store.get(id);
+  if (existing) await tx.store.put(change(existing));
+  await tx.done;
+  touched(id);
+  changed();
+}
+
 /** Files a saved session in a folder (null: the top level); undefined puts it back where it belongs by default. */
 export async function moveSession(id: string, folderId: string | null | undefined) {
   touched(id);

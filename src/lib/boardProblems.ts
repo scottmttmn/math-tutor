@@ -29,6 +29,16 @@ export const allSolved = (problems: BoardProblem[]) => problems.length > 0 && pr
 export const problemsTitle = (problems: BoardProblem[]) => problems.map((problem) => problem.label).join(', ').slice(0, 50);
 
 /**
+ * A board with one of its problems named `label`: its entry on a board of several (else the board's
+ * own problem), the problem text, and the title taken from them.
+ */
+export function withProblemNamed<T extends Pick<Session, 'title' | 'problemStatement' | 'problems' | 'currentProblem'>>(session: T, markId: string, label: string, problemStatement: string): T {
+  if (!session.problems) return { ...session, problemStatement, title: problemStatement.slice(0, 50) };
+  const problems = session.problems.map((problem) => (problem.id === markId ? { ...problem, label, problemStatement } : problem));
+  return { ...session, problems, title: problemsTitle(problems), problemStatement: currentOf(problems, session.currentProblem)?.problemStatement ?? session.problemStatement };
+}
+
+/**
  * A board without one of its problems, the next one current if it was. Its work stays on the board.
  * A board with no entry for it is returned as it is.
  */

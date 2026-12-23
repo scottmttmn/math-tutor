@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import load from './load-typescript.mjs';
 
-const { boardMarkOf, pictureKey, markSolved, withoutProblem, problemsTitle } = load('src/lib/boardProblems.ts');
+const { boardMarkOf, pictureKey, markSolved, withoutProblem, withProblemNamed, problemsTitle } = load('src/lib/boardProblems.ts');
 const { sessionReducer, initialState } = load('src/context/SessionContext.tsx');
 const { toHistoryItem } = load('src/lib/history.ts');
 const { folderIndex, folderSummary } = load('src/lib/folders.ts');
@@ -153,7 +153,7 @@ test('an exercise continued on the next page shows on both pages and is pictured
   const document = { id: 'doc', title: 'Book', exercises: [], pageCount: 9 };
   const first = { x: 0.1, y: 0.8, width: 0.6, height: 0.15 };
   const rest = { x: 0.1, y: 0.05, width: 0.6, height: 0.1 };
-  const { document: marked, exercise } = await shelf.markExercise({}, document, 4, first, '4.2 #55', 'exercise', [], undefined, undefined, [{ page: 5, rect: rest }]);
+  const { document: marked, exercise } = await shelf.markExercise({ getPageLabels: async () => null }, document, 4, first, '4.2 #55', 'exercise', [], undefined, undefined, [{ page: 5, rect: rest }]);
   assert.deepEqual(exercise.more, [{ page: 5, rect: rest }]);
   assert.equal(sessions.get('shelf:doc:' + exercise.id).problemImage, 'crop of 2');
   assert.deepEqual(shelf.marksOn(marked, 4).map((mark) => mark.rect), [first]);
@@ -162,4 +162,26 @@ test('an exercise continued on the next page shows on both pages and is pictured
   const renamed = await shelf.renameMark(marked, exercise.id, '  4.2 #56 ');
   assert.equal(renamed.exercises[0].label, '4.2 #56');
   assert.equal(await shelf.renameMark(marked, exercise.id, '  '), marked, 'an empty name changes nothing');
+});
+
+const { exerciseStatement, withPageLabel } = shelf;
+
+test('naming a problem on a saved board: its entry, the text when it is the current one, and the title', () => {
+  const several = board({ problems: [problem('11'), problem('12')], currentProblem: '12', problemStatement: 'Exercise 12 · Book, p. 4' });
+  const named = withProblemNamed(several, '11', '4.2 #11', '4.2 #11 · Book, p. 4');
+  assert.equal(named.title, '4.2 #11, Exercise 12');
+  assert.equal(named.problems[0].problemStatement, '4.2 #11 · Book, p. 4');
+  assert.equal(named.problemStatement, several.problemStatement, 'the problem worked on stays');
+  const single = withProblemNamed(board({}), '11', '4.2 #11', '4.2 #11 · Book, p. 4');
+  assert.deepEqual([single.title, single.problemStatement], ['4.2 #11 · Book, p. 4', '4.2 #11 · Book, p. 4']);
+});
+
+test('a mark is named with its page’s printed number, kept only when it differs from its place in the file', () => {
+  const mark = { id: 'a', label: '#55', page: 3 };
+  const labels = ['i', '45', '46'];
+  assert.equal(exerciseStatement({ title: 'Book' }, mark), '#55 · Book, p. 3');
+  assert.equal(exerciseStatement({ title: 'Book' }, withPageLabel(mark, labels)), '#55 · Book, p. 46');
+  assert.equal(withPageLabel(mark, null), mark);
+  assert.equal(withPageLabel(mark, ['1', '2', '3']), mark);
+  assert.deepEqual(withPageLabel({ ...mark, pageLabel: '9' }, null), mark);
 });

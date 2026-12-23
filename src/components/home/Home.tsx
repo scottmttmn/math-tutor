@@ -9,7 +9,7 @@ import { isProfileEmpty } from '@/lib/learnerProfile';
 import { folderSummaries, libraryView, markedItems, queryHistory, toHistoryItem } from '@/lib/history';
 import { bookLocation, folderHref, folderIndex, folderPath, itemFolder } from '@/lib/folders';
 import { createFolder, deleteFolder, moveBoard, moveBook, moveFolder, renameFolder } from '@/lib/folderActions';
-import { removeFromShelf, removeMarkedBoard } from '@/lib/shelf';
+import { removeFromShelf, removeMarkedBoard, renameMarkedBoard } from '@/lib/shelf';
 import { useAddPdfs } from '@/hooks/useAddPdfs';
 import { discardRecoveryCopy } from '@/lib/sessionRecovery';
 import { boardToOpen, setBoardToOpen } from '@/lib/currentBoard';
@@ -134,6 +134,16 @@ export default function Home({ folderId = null }: { folderId?: string | null }) 
     await saveSession({ ...session, ink: change(session.ink), updatedAt: Date.now() });
   });
 
+  // The mark a book's board is named for; none on a board of several exercises, whose name on Home is its own.
+  const markOf = (item: HistoryItem) => (item.bookId && !item.mark && !item.problems
+    ? index.books.get(item.bookId)?.exercises.find((mark) => mark.id === item.exerciseId) : undefined);
+
+  const renameBoard = (item: HistoryItem, name: string) => {
+    const book = item.bookId ? index.books.get(item.bookId) : undefined;
+    const mark = markOf(item);
+    return run(() => (book && mark ? renameMarkedBoard(book, mark.id, name) : renameSession(item.id, name)));
+  };
+
   const removeBoard = (item: HistoryItem) => run(async () => {
     // A book's board belongs to its marks: deleting it removes them too, or the reader would make it again.
     const book = item.bookId ? index.books.get(item.bookId) : undefined;
@@ -190,8 +200,8 @@ export default function Home({ folderId = null }: { folderId?: string | null }) 
   const empty = library !== null && view.folders.length === 0 && view.books.length === 0 && view.boards.length === 0;
   const status = pdfs.error || error || pdfs.busy;
   const heading = folder?.name ?? 'Library';
-  // A board of several exercises counts each one solved.
-  const solvedOf = (book: ShelfDocument) => (library?.items ?? []).filter((item) => item.bookId === book.id)
+  // A board of several exercises counts each one solved; problems marked in its note pages aren't its exercises.
+  const solvedOf = (book: ShelfDocument) => (library?.items ?? []).filter((item) => item.bookId === book.id && !item.mark)
     .reduce((count, item) => count + (item.problems ? item.problems.solved : item.isSolved ? 1 : 0), 0);
 
   if (missing) {
@@ -382,11 +392,11 @@ export default function Home({ folderId = null }: { folderId?: string | null }) 
                         onOpen={() => open(item)}
                         onRename={(name) => (item.mark
                           ? changeMarkOn(item, (ink) => changeMark(ink, item.mark!.markId, { label: name.trim() || item.mark!.label }))
-                          : run(() => renameSession(item.id, name)))}
+                          : renameBoard(item, name))}
                         onMove={item.mark ? undefined : () => setMoving({ kind: 'board', item })}
                         onDelete={() => (item.mark ? changeMarkOn(item, (ink) => removeMark(ink, item.mark!.markId)) : removeBoard(item))}
                         deleteLabel={item.mark ? 'Unmark' : undefined}
-                        renameValue={item.mark?.label}
+                        renameValue={item.mark?.label ?? (item.renamed ? undefined : markOf(item)?.label)}
                         onCheckAgain={item.checkKey ? async () => {
                           const outcome = await checkAgain(item.mark?.boardId ?? item.id, item.checkKey!);
                           if (outcome === 'read') await reload().catch(() => setFailed(true));

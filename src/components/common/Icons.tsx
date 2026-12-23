@@ -10,8 +10,9 @@ function Icon({ size = 16, children }: { size?: number; children: ReactNode }) {
   );
 }
 
+/** A question, not a ticked box: a tick means Solved. */
 export function ProblemIcon() {
-  return <Icon><rect x="2" y="2" width="12" height="12" rx="2" /><path d="M5 8.5l2 2 4-4.5" /></Icon>;
+  return <Icon><rect x="2" y="2" width="12" height="12" rx="2" /><path d="M6.2 6.3a1.8 1.8 0 1 1 2.6 1.6c-.6.3-.8.6-.8 1.2M8 11.3v.1" /></Icon>;
 }
 
 export function NotesIcon({ size }: { size?: number } = {}) {

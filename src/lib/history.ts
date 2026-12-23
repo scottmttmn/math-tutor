@@ -199,6 +199,6 @@ export function libraryView(items: HistoryItem[], books: ShelfDocument[], folder
 /** The card's counts for each folder listed. */
 export function folderSummaries(items: HistoryItem[], books: ShelfDocument[], folders: Folder[]) {
   const index = folderIndex(folders, books);
-  const boards = items.filter((item) => !item.mark);
-  return new Map(folders.map((folder) => [folder.id, folderSummary(index, folder.id, boards)]));
+  // Problems marked in notebooks count like any other, beside the notebook itself.
+  return new Map(folders.map((folder) => [folder.id, folderSummary(index, folder.id, items)]));
 }
