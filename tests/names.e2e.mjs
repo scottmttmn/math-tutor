@@ -88,6 +88,8 @@ try {
   await page.mouse.down();
   await page.mouse.move(overlay.x + overlay.width * 0.7, overlay.y + overlay.height * 0.2, { steps: 5 });
   await page.mouse.up();
+  // Its own number arrives from the page's text first.
+  await page.waitForFunction(() => document.querySelector('#mark-label')?.value === 'Exercise 55');
   await page.locator('#mark-label').fill('#55');
   await button('Save and open').click();
   await heading('#55').waitFor();
@@ -126,11 +128,14 @@ try {
   await edit('shelf', '(record) => ({ ...record, exercises: record.exercises.map(({ pageLabel, ...mark }) => mark) })');
   await edit('sessions', `(record) => (record.id.startsWith('shelf:') ? { ...record, customTitle: 'Old name', title: '4.2 #55 · Algebra, p. 3', problemStatement: '4.2 #55 · Algebra, p. 3' } : record)`);
   const before = (await records('sessions')).find((record) => record.id.startsWith('shelf:'));
+  // With work still waiting in a recovery copy, which has the old page number too.
+  await page.evaluate((copy) => localStorage.setItem(`${copy.id}:pendingSave`, JSON.stringify(copy)),
+    { ...before, canvasImageBlob: null, updatedAt: before.updatedAt + 1, chatHistory: [...before.chatHistory, { id: 'late', role: 'user', content: 'Late question', timestamp: 1 }] });
   await page.reload();
   await button('Open Old name').click();
   await heading('4.2 #55').waitFor();
   const relabelled = (await records('sessions')).find((record) => record.id === before.id);
-  assert.deepEqual([relabelled.problemStatement, relabelled.updatedAt], ['4.2 #55 · Algebra, p. 46', before.updatedAt]);
+  assert.deepEqual([relabelled.problemStatement, relabelled.updatedAt, relabelled.chatHistory.at(-1).content], ['4.2 #55 · Algebra, p. 46', before.updatedAt + 1, 'Late question']);
   await heading('4.2 #55').getByRole('button').click();
   await page.locator('#rename-mark').fill('#55 again');
   await button('Rename').click();

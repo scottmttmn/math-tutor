@@ -61,6 +61,12 @@ export function withPageLabel(mark: ShelfExercise, labels: string[] | null): She
 const namedOn = <T extends Pick<Session, 'title' | 'problemStatement' | 'problems' | 'currentProblem'>>(board: T, document: ShelfDocument, mark: ShelfExercise): T =>
   (!board.problems && mark.boardOf ? board : withProblemNamed(board, mark.id, mark.label, exerciseStatement(document, mark)));
 
+/** Saves the work waiting in a board's recovery copy, if any, so a change to the saved board isn't undone by it (or drops it). */
+async function saveWaitingWork(id: string) {
+  const waiting = hasRecoveryCopy(id) ? await loadRecoveredSession(id) : undefined;
+  if (waiting) await saveRecoverableSession(waiting);
+}
+
 /**
  * Gives marks made before printed page numbers were kept theirs, and their saved boards the same
  * number (not work on them, so they keep their place in "Last worked on"). Returns the document,
@@ -71,7 +77,11 @@ export async function labelMarkPages(document: ShelfDocument, labels: string[] |
   const changed = exercises.filter((mark, index) => mark !== document.exercises[index]);
   if (changed.length === 0) return document;
   const updated = { ...document, exercises };
-  for (const mark of changed) await changeSession(markBoardId(document, mark), (board) => namedOn(board, document, mark));
+  for (const mark of changed) {
+    const id = markBoardId(document, mark);
+    await saveWaitingWork(id);
+    await changeSession(id, (board) => namedOn(board, document, mark));
+  }
   await saveShelfDocument(updated);
   return updated;
 }
@@ -159,9 +169,7 @@ export async function renameMarkedBoard(document: ShelfDocument, markId: string,
   const mark = updated.exercises.find((item) => item.id === markId);
   if (!mark) return;
   const id = markBoardId(updated, mark);
-  // Work waiting in a recovery copy is saved first, or the newer date below would drop it.
-  const waiting = hasRecoveryCopy(id) ? await loadRecoveredSession(id) : undefined;
-  if (waiting) await saveRecoverableSession(waiting);
+  await saveWaitingWork(id);
   await changeSession(id, (board) => {
     const named = { ...namedOn(board, updated, mark), updatedAt: Date.now() };
     delete named.customTitle;
