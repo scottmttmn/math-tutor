@@ -218,6 +218,12 @@ try {
   await app.route('https://api.anthropic.com/**', async (route) => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (request.url().includes('/v1/models')) {
+      return route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'application/json' }, body: JSON.stringify({ has_more: false, first_id: null, last_id: null, data: [
+        { type: 'model', id: 'claude-opus-5-6', display_name: 'Claude Opus 5.6', created_at: '2026-12-01T00:00:00Z' },
+        { type: 'model', id: 'claude-sonnet-5-6', display_name: 'Claude Sonnet 5.6', created_at: '2026-12-01T00:00:00Z' },
+      ] }) });
+    }
     providerCalls.push({ url: request.url(), headers: request.headers(), body: request.postDataJSON() });
     await route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'text/event-stream' }, body: sseFrames([
       ['message_start', { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } } }],
@@ -232,6 +238,7 @@ try {
   await app.route('https://generativelanguage.googleapis.com/**', async (route) => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (request.url().endsWith('/models')) return route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'application/json' }, body: JSON.stringify({ object: 'list', data: [{ id: 'models/gemini-4-hydrogen', object: 'model' }] }) });
     providerCalls.push({ url: request.url(), headers: request.headers(), body: request.postDataJSON() });
     await route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'text/event-stream' }, body: sseFrames([
       ['', { id: 'c1', object: 'chat.completion.chunk', created: 1, model: 'gemini-3.8-flash', choices: [{ index: 0, delta: { role: 'assistant', content: 'Look at the constant term.' }, finish_reason: null }] }],
@@ -271,7 +278,7 @@ try {
   await openTutorSettings();
   // A failed catalog must not offer the previous provider's model or save it as ChatGPT.
   await settings.getByLabel('Provider', { exact: true }).selectOption({ label: 'Anthropic (Claude)' });
-  assert.equal(await settings.getByLabel('Model', { exact: true }).inputValue(), 'claude-sonnet-5-5');
+  assert.equal(await settings.getByLabel('Model', { exact: true }).inputValue(), 'claude-sonnet-5-6');
   await settings.getByLabel('Provider', { exact: true }).selectOption({ label: 'ChatGPT plan (Sign in with ChatGPT)' });
   assert.equal(await settings.getByRole('button', { name: 'Save', exact: true }).isDisabled(), true);
   await settings.getByRole('button', { name: 'Sign in with ChatGPT' }).click();
@@ -324,6 +331,10 @@ try {
 
   await openTutorSettings();
   await app.getByLabel('Anthropic API key').fill('sk-ant-test-key');
+  // Leaving the key's field lists what the provider offers, before anything is saved.
+  await app.getByLabel('Anthropic API key').blur();
+  await settings.locator('select#tutor-model').waitFor();
+  await settings.getByLabel('Model', { exact: true }).selectOption({ label: 'Claude Opus 5.6' });
   await app.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Save', exact: true }).click();
   assert.equal(await app.evaluate(() => window.deviceKeys.anthropic), 'sk-ant-test-key');
   assert.ok(!(await app.evaluate(() => JSON.stringify({ ...localStorage }))).includes('sk-ant-test-key'));
@@ -332,6 +343,7 @@ try {
   await app.getByText('10 input · 8 output', { exact: true }).waitFor();
   assert.equal(providerCalls.length, 1);
   assert.equal(providerCalls[0].headers['x-api-key'], 'sk-ant-test-key');
+  assert.equal(providerCalls[0].body.model, 'claude-opus-5-6');
   assert.match(providerCalls[0].body.system, /The answer is theirs to find/);
   assert.equal(providerCalls[0].body.stream, true);
   assert.ok(providerCalls[0].body.messages.at(-1).content.some((part) => part.type === 'image'));

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import load from './load-typescript.mjs';
 
-const { parseQuietCheck, workKey, countToday, shownCheck, shownCheckEntry, unreadSolved, solvedSubject, markWork } = load('src/lib/quietCheck.ts');
+const { parseQuietCheck, workKey, countToday, shownCheck, shownCheckEntry, unreadSolved, solvedSubject, markWork, markWorkBounds } = load('src/lib/quietCheck.ts');
 const { planTutorRequest } = load('src/lib/tutorPrompt.ts');
 const { toHistoryItem, markedItems, queryHistory } = load('src/lib/history.ts');
 
@@ -111,14 +111,31 @@ test('Home knows which check it shows, for Check again', () => {
 });
 
 test("a marked problem's work takes in a correction written across or just under its rows", () => {
-  const stroke = (id, y) => ({ id, tool: 'pen', color: 'black', width: 2, points: [10, y, 0.5, 300, y, 0.5] });
+  const stroke = (id, y, x = 10) => ({ id, tool: 'pen', color: 'black', width: 2, points: [x, y, 0.5, x + 290, y, 0.5] });
   const ink = {
     page: { left: 0, top: 0, width: 960 }, images: [],
-    strokes: [stroke('a', 100), stroke('b', 140), stroke('fix', 180), stroke('far', 600), stroke('other', 150)],
+    strokes: [stroke('a', 100), stroke('b', 140), stroke('fix', 180), stroke('far', 600), stroke('other', 150, 600)],
     marks: [{ id: 'm1', label: '#1', items: ['a', 'b'], solved: true }, { id: 'm2', label: '#2', items: ['other'] }],
   };
   assert.deepEqual(markWork(ink, ink.marks[0]), ['a', 'b', 'fix']);
   // Its first line erased and rewritten: the new line still counts.
   const rewritten = { ...ink, strokes: [stroke('b', 140), stroke('new', 100)] };
   assert.deepEqual(markWork(rewritten, ink.marks[0]), ['b', 'new']);
+});
+
+test("a marked problem's Check sees the answer on the next ruled line, not the next problem's", () => {
+  const stroke = (id, y) => ({ id, tool: 'pen', color: 'black', width: 2, points: [40, y - 15, 0.5, 300, y + 15, 0.5] });
+  // Lined paper: a line every 80 units. "2413 → ?" on one line, "{2}" on the next, then the next problem.
+  const ink = {
+    page: { left: 0, top: 0, width: 960, pages: 2 }, images: [],
+    strokes: [stroke('q1', 400), stroke('answer', 480), stroke('q2', 640), stroke('q2answer', 720)],
+    marks: [{ id: 'm1', label: 'Descent set of 2413', items: ['q1'] }, { id: 'm2', label: 'Next', items: ['q2'] }],
+  };
+  assert.deepEqual(markWork(ink, ink.marks[0]), ['q1', 'answer']);
+  assert.deepEqual(markWork(ink, ink.marks[1]), ['q2', 'q2answer']);
+  // Unmarked, the next problem is two lines down: out of reach.
+  const alone = { ...ink, marks: [ink.marks[0]] };
+  assert.deepEqual(markWork(alone, ink.marks[0]), ['q1', 'answer']);
+  assert.deepEqual(boardBoundsOf(alone), { minY: 383.6, maxY: 496.4 });
+  function boardBoundsOf(board) { const b = markWorkBounds(board, board.marks[0]); return { minY: b.minY, maxY: b.maxY }; }
 });

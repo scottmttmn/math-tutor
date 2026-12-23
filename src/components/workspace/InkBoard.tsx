@@ -6,7 +6,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { useCanvasDispatch, useCanvasState } from '@/context/CanvasContext';
 import { GRID_SPACING, LINE_SPACING, PAPER_LINE } from '@/lib/paper';
 import { HIGHLIGHTER_WIDTH, HIGHLIGHT_ALPHA, INK_COLORS, PEN_WIDTHS, boardBounds, emptyBoard, imageBounds, liveMarks, markTitle, overlaps, pageAt, pageSpan, paginate, pushPoint, strokeBounds, type PenSize } from '@/lib/inkBoard/model';
-import { addItems, addMark, changeMark, commit, copyItems, moveItems, redo, removeItems, removeMark, scaleItems, startHistory, undo, type BoardHistory } from '@/lib/inkBoard/edits';
+import { addItems, addMark, changeMark, commit, copyItems, moveItems, pageOfChange, redo, removeItems, removeMark, scaleItems, startHistory, undo, type BoardHistory } from '@/lib/inkBoard/edits';
 import { GridIndex, itemsInLasso, strokesHitByPath } from '@/lib/inkBoard/hitTest';
 import { scratchedOut } from '@/lib/inkBoard/scratchOut';
 import { usePinchZoomOff, useScratchOutOff } from '@/hooks/useInkBoardChoice';
@@ -26,7 +26,7 @@ import type { BoardImage, BoardInk, BoardMark, BoardStroke, InkColor, MarkFavori
 import { askQuestion, selectionChoices } from '@/lib/tutorAsk';
 import { getTutorWaitMs } from '@/hooks/useRateLimit';
 import type { DrawingCanvasHandle } from './DrawingCanvas';
-import { markWork } from '@/lib/quietCheck';
+import { markWork, markWorkBounds } from '@/lib/quietCheck';
 
 // The ink board: our own Notes-like canvas (it replaced tldraw). One long page of fixed width; the
 // pen or mouse writes, two fingers scroll and pinch (one does nothing), the wheel scrolls (with Ctrl, zooms). The drawing
@@ -352,10 +352,14 @@ export default function InkBoard({ handleRef, toolsHidden, paper, ask, paged = f
     const shownTags = liveMarks(current)
       .filter(({ bounds }) => (sheet ? bounds.minY >= sheet.top - 1 && bounds.minY < sheet.bottom : true)
         && overlaps(bounds, { minX: x, minY: y - TAG_RISE / z, maxX: x + w / z, maxY: y + h / z }))
-      .map(({ mark, bounds }) => ({
-        id: mark.id, label: mark.label, book: mark.book, solved: Boolean(mark.solved),
-        left: (bounds.minX - x) * z, top: (bounds.minY - y) * z, height: (bounds.maxY - bounds.minY) * z,
-      }));
+      .map(({ mark, bounds }) => {
+        // The bracket runs down all the work Hint, Check and a quiet read see, the answer under it too.
+        const work = markWorkBounds(current, mark) ?? bounds;
+        return {
+          id: mark.id, label: mark.label, book: mark.book, solved: Boolean(mark.solved),
+          left: (Math.min(bounds.minX, work.minX) - x) * z, top: (bounds.minY - y) * z, height: (Math.max(bounds.maxY, work.maxY) - bounds.minY) * z,
+        };
+      });
     setTags((last) => (sameTags(last, shownTags) ? last : shownTags));
     if (box) {
       context.save();
@@ -719,17 +723,22 @@ export default function InkBoard({ handleRef, toolsHidden, paper, ask, paged = f
     livePaced.current = undefined;
   }, [mirror]);
 
-  // Undo and redo let go of the selection: what it held may be gone or back elsewhere.
-  const doUndo = useCallback(() => {
+  // Undo and redo let go of the selection: what it held may be gone or back elsewhere. On a notebook
+  // they turn to the page they changed, so a step taken on another page is seen, not done out of view.
+  const step = useCallback((move: (history: BoardHistory) => BoardHistory) => {
     const before = history.current;
-    history.current = undo(before);
-    if (history.current !== before) { select(new Set()); changed(); }
-  }, [changed, select]);
-  const doRedo = useCallback(() => {
-    const before = history.current;
-    history.current = redo(before);
-    if (history.current !== before) { select(new Set()); changed(); }
-  }, [changed, select]);
+    history.current = move(before);
+    if (history.current === before) return;
+    select(new Set());
+    const target = pageOfChange(before.board, history.current.board, pageIndex.current);
+    changed();
+    if (target !== pageIndex.current) {
+      pageIndex.current = target;
+      fitTo(pageSpan(board().page, target).top - VIEW_MARGIN / fitZoom(board().page, view.current));
+    }
+  }, [changed, fitTo, select]);
+  const doUndo = useCallback(() => step(undo), [step]);
+  const doRedo = useCallback(() => step(redo), [step]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -758,13 +767,14 @@ export default function InkBoard({ handleRef, toolsHidden, paper, ask, paged = f
   }, [doUndo, doRedo, deleteSelection, duplicateSelection, copySelection, cutSelection, select, goToPage]);
 
   // Ctrl+V with a picture on the system clipboard (from a PDF or another app) puts it on the board, like Add
-  // picture; otherwise the app's own copy (ink copied with the lasso, or part of a PDF page) is pasted.
+  // picture; otherwise the app's own copy (ink copied with the lasso, or part of a PDF page) is pasted, unless
+  // text was copied after it (the system clipboard then holds that text, which a board can't paste).
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       if (typing(event.target) || !container.current?.offsetParent) return;
       const file = [...(event.clipboardData?.files ?? [])].find((item) => item.type.startsWith('image/'));
       event.preventDefault();
-      if (!file) { void pasteCopiedPicture(handleRef.current); return; }
+      if (!file) { void pasteCopiedPicture(handleRef.current, event.clipboardData?.getData('text/plain') ?? ''); return; }
       void handleRef.current?.addPicture(imageFileToPng(file, MAX_BOARD_PICTURE)).catch((error) => console.error('Could not paste the picture', error));
     };
     window.addEventListener('paste', onPaste);
@@ -1367,8 +1377,8 @@ export default function InkBoard({ handleRef, toolsHidden, paper, ask, paged = f
                         onClick={() => {
                           if (ask.disabled || getTutorWaitMs() > 0) return;
                           close();
-                          const items = new Set(mark.items);
-                          ask.onAskMark!(askQuestion(choice.intent, 'problem'), mark, [...board().strokes, ...board().images].map((each) => each.id).filter((id) => items.has(id)));
+                          // Its work as a quiet read takes it: an answer or correction written just under it counts.
+                          ask.onAskMark!(askQuestion(choice.intent, 'problem'), mark, markWork(board(), mark));
                         }}>
                         {choice.label}
                       </button>

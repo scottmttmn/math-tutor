@@ -150,6 +150,22 @@ try {
   await page.getByRole('button', { name: 'Ask tutor', exact: true }).click();
   console.log('PASS a follow-up keeps asking about the mark');
 
+  // An answer written on the next line, after marking, is part of the problem's work for Check.
+  await page.getByRole('button', { name: 'Pen', exact: true }).click();
+  await drag([[100, 520], [300, 530]]);
+  await waitAttr('strokes', 4);
+  await page.waitForTimeout(5200);
+  await openTag();
+  await page.getByRole('menuitem', { name: 'Check' }).click();
+  for (let tries = 0; tries < 100 && requests.length < 4; tries++) await page.waitForTimeout(100);
+  assert.equal(requests.length, 4);
+  const checkImage = requests[3].messages.at(-1).content.find((part) => part.type === 'image_url').image_url.url.split(',')[1];
+  const checkHeight = Buffer.from(checkImage, 'base64').readUInt32BE(20);
+  assert.ok(checkHeight > height + 60, `the answer under the marked work is pictured (${checkHeight} px, was ${height})`);
+  await page.getByText('Mark reply.').nth(2).waitFor();
+  await page.getByRole('button', { name: 'Ask tutor', exact: true }).click();
+  console.log('PASS Check on a mark sees an answer written just under it');
+
   // Home: browsing lists the notebook only; a search and the Solved filter find the mark, which opens the notebook at it.
   await saved('session.ink?.marks?.[0]?.solved === true');
   await page.goto(`${origin}/`);
@@ -186,8 +202,8 @@ try {
   await openTag();
   await page.getByRole('menuitem', { name: /Unmark/ }).click();
   await tag().waitFor({ state: 'detached' });
-  await waitAttr('strokes', 3);
-  await saved('!session.ink?.marks && session.ink.strokes.length === 3');
+  await waitAttr('strokes', 4);
+  await saved('!session.ink?.marks && session.ink.strokes.length === 4');
   // Undo brings the mark back.
   await page.keyboard.press('ControlOrMeta+z');
   await tag().waitFor();

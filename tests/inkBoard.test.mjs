@@ -107,6 +107,20 @@ test('changed bounds cover what was added, removed and moved, and nothing else',
   assert.deepEqual(edits.changedBounds(before, removed), model.strokeBounds(a));
 });
 
+test('undo on a notebook shows the page it changed: the page in view when the change is there, else where it is', () => {
+  const top = model.emptyBoard().page.top;
+  const a = line('a', 100, top + 100, 300, top + 100);
+  const b = line('b', 100, top + model.PAGE_HEIGHT + 100, 300, top + model.PAGE_HEIGHT + 100);
+  const one = model.paginate(board([a]));
+  const two = { ...one, page: { ...one.page, pages: 2 }, strokes: [a, b] };
+  assert.equal(edits.pageOfChange(two, { ...two, strokes: [a] }, 0), 1, 'taking back B from page 1 turns to page 2');
+  assert.equal(edits.pageOfChange(two, { ...two, strokes: [a] }, 1), 1);
+  assert.equal(edits.pageOfChange(two, { ...two, strokes: [b] }, 1), 0, 'taking back A from page 2 turns to page 1');
+  assert.equal(edits.pageOfChange(two, { ...two, page: { ...two.page, pages: 3 } }, 1), 1, 'a page added or taken back draws nothing differently');
+  const long = board([a]);
+  assert.equal(edits.pageOfChange(long, board([]), 0), 0, 'one long page has no pages to turn');
+});
+
 test('the eraser takes strokes it passes over, including between its samples and between theirs', () => {
   const a = line('a', 0, 100, 200, 100);
   const b = line('b', 0, 300, 200, 300);

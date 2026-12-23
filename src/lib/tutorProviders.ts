@@ -1,8 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import type { ApiKeySource, ModelConfig, TokenUsage, TutorPlan, TutorStreamEvent } from '@/types';
-import { isGeminiEndpoint } from '@/lib/modelConfig';
-import { createGeminiFallback, isQuotaError } from '@/lib/geminiFallback';
+import { isGeminiEndpoint, isOpenAIEndpoint } from '@/lib/modelConfig';
+import { createGeminiFallback, isQuotaError, servedGeminiModel } from '@/lib/geminiFallback';
 import { latestUserParts } from '@/lib/tutorPrompt';
 
 // The API-key providers, streamed as the tutor's SSE events. The server route runs these with keys
@@ -25,8 +25,14 @@ export function keyHint(source: ApiKeySource): string {
   return source === 'device' ? 'Check it in Settings → Tutor.' : 'Check your API key in .env.local and restart the server.';
 }
 
+/** A model the provider has shut down, or a name it doesn't know. */
+export const MODEL_GONE = 'The provider no longer offers this model. Pick another in Settings → Tutor.';
+
 export function friendlyError(error: unknown, source: ApiKeySource): string {
   const message = error instanceof Error ? error.message : String(error);
+  if (/model/i.test(message) && /\b404\b|not[ _]found|does not exist|decommissioned/i.test(message)) {
+    return MODEL_GONE;
+  }
   if (message.includes('401') || message.includes('authentication') || message.includes('invalid x-api-key')) {
     return `API key is missing or invalid. ${keyHint(source)}`;
   }
@@ -227,7 +233,8 @@ export function streamOpenAIResponse(modelConfig: ModelConfig, plan: TutorPlan, 
           try {
             const request = {
               model,
-              max_tokens: plan.maxTokens,
+              // OpenAI's thinking models only take the newer name; other servers may only know the older one.
+              ...(isOpenAIEndpoint(modelConfig.baseUrl) ? { max_completion_tokens: plan.maxTokens } : { max_tokens: plan.maxTokens }),
               ...(isGemini ? { reasoning_effort: 'low' as const } : {}),
               messages,
               stream: true as const,
@@ -243,7 +250,7 @@ export function streamOpenAIResponse(modelConfig: ModelConfig, plan: TutorPlan, 
               usage = compatibleUsage(chunk) ?? usage;
               const delta = chunk.choices[0]?.delta?.content;
               if (delta) {
-                if (!emittedText && model !== modelConfig.model) {
+                if (!emittedText && isGemini && model !== servedGeminiModel(modelConfig.model)) {
                   controller.enqueue(sse({ type: 'model', model }));
                 }
                 emittedText = true;
