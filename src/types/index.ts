@@ -305,6 +305,8 @@ export interface ShelfExercise {
   label: string;
   /** 1-based page number. */
   page: number;
+  /** That page's printed number ("47", "xii") when the PDF records one that differs from its place in the file. */
+  pageLabel?: string;
   rect: PageRect;
   /** The rest of an exercise continued on later pages, in order (Mark → Goes on over the page). */
   more?: MarkPart[];
@@ -560,8 +562,9 @@ export interface BookContext {
   title: string;
   /** The bookmark the pages fall under, when the PDF has bookmarks. */
   section?: string;
-  fromPage: number;
-  toPage: number;
+  /** The first and last page as they are printed (their place in the file when the PDF records no numbers). */
+  fromPage: string;
+  toPage: string;
   text: string;
 }
 

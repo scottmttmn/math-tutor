@@ -12,7 +12,7 @@ type SessionAction =
   | { type: 'SET_LAST_MESSAGE_USAGE'; usage: TokenUsage }
   | { type: 'SET_LAST_MESSAGE_MODEL'; model: string }
   | { type: 'SET_STREAMING'; streaming: boolean }
-  | { type: 'LOAD_SESSION'; sessionId: string; problemStatement: string; chatHistory: ChatMessage[]; problemImage: string | null; isSolved?: boolean; sessionType?: SessionType; checkIn?: CheckIn; writeUp?: WriteUp; paper?: Paper; problems?: BoardProblem[]; currentProblem?: string; tutorProblem?: TutorProblem }
+  | { type: 'LOAD_SESSION'; sessionId: string; problemStatement: string; chatHistory: ChatMessage[]; problemImage: string | null; isSolved?: boolean; sessionType?: SessionType; checkIn?: CheckIn; writeUp?: WriteUp; paper?: Paper; problems?: BoardProblem[]; currentProblem?: string; tutorProblem?: TutorProblem; customTitle?: string }
   | { type: 'NEW_SESSION'; sessionType?: SessionType; tutorProblem?: TutorProblem }
   // The tutor's problem for this board arrived (or was replaced by Different problem).
   | { type: 'SET_TUTOR_PROBLEM'; problem: string; title: string; usage?: TokenUsage }
@@ -32,6 +32,8 @@ interface SessionState {
   /** Changes on opening/new board, but not on its first autosave; resets transient chat drafts. */
   conversationKey: number;
   currentSessionId: string | null;
+  /** The name given on Home, which the board shows too; null: named from its problem. Home writes it, never the board. */
+  customTitle: string | null;
   problemStatement: string;
   problemImage: string | null;
   chatHistory: ChatMessage[];
@@ -58,6 +60,7 @@ interface SessionState {
 export const initialState: SessionState = {
   conversationKey: 0,
   currentSessionId: null,
+  customTitle: null,
   problemStatement: '',
   problemImage: null,
   chatHistory: [],
@@ -131,6 +134,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         ...state,
         conversationKey: state.conversationKey + 1,
         currentSessionId: action.sessionId,
+        customTitle: action.customTitle || null,
         problemStatement: action.problemStatement,
         problemImage: action.problemImage,
         chatHistory: action.chatHistory,
@@ -150,6 +154,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
         ...state,
         conversationKey: state.conversationKey + 1,
         currentSessionId: null,
+        customTitle: null,
         problemStatement: '',
         problemImage: null,
         chatHistory: [],

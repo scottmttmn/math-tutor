@@ -11,13 +11,13 @@ import { useBoardFullScreen } from '@/hooks/useBoardFullScreen';
 import { useToolsHidden } from '@/hooks/useToolsHidden';
 import { getTutorWaitMs } from '@/hooks/useRateLimit';
 import { loadRecoveredSession } from '@/lib/sessionRecovery';
-import { listFolders, loadInk, loadProfile, loadShelfDocument, savePageInk, saveShelfDocument, shelfSessionId } from '@/lib/db';
+import { listFolders, loadInk, loadProfile, loadShelfDocument, renameSession, savePageInk, saveShelfDocument, shelfSessionId } from '@/lib/db';
 import { folderHref, folderIndex, folderPath, folderTree, isWithin } from '@/lib/folders';
 import { cropPage, cropParts, openPdf, trimmedArea } from '@/lib/pdf';
 import { pageTextBoxes, sectionAt } from '@/lib/bookList';
 import { exerciseNumberIn, printedLabel, sectionNumberAt } from '@/lib/exerciseLabel';
 import { findPage, pageName } from '@/lib/reader';
-import { MAX_BOARD_PICTURE, cropMark, ensureExerciseBoard, exerciseStatement, isNote, markBoardId, markExercise, marksOn, nextLabel, renameMark, setReadFrom, solvedExercises, unmarkExercise } from '@/lib/shelf';
+import { MAX_BOARD_PICTURE, cropMark, ensureExerciseBoard, exerciseStatement, isNote, labelMarkPages, markBoardId, markExercise, marksOn, nextLabel, renameMark, setReadFrom, solvedExercises, unmarkExercise } from '@/lib/shelf';
 import { boardMarkOf, pictureKey, sameBoard } from '@/lib/boardProblems';
 import { paperFor } from '@/lib/paper';
 import { MAX_BOOK_PAGES, loadContents, loadSectionStarts, readBookPages, readingRange, type ContentsEntry, type ReadingRange, type SectionStart } from '@/lib/bookContext';
@@ -26,6 +26,7 @@ import { askQuestion } from '@/lib/tutorAsk';
 import DrawingCanvas, { type DrawingCanvasHandle } from '@/components/workspace/DrawingCanvas';
 import BottomToolbar from '@/components/layout/BottomToolbar';
 import AppBar from '@/components/layout/AppBar';
+import SaveStatus from '@/components/layout/SaveStatus';
 import ChatPanel from '@/components/chat/ChatPanel';
 import MoreMenu from '@/components/common/MoreMenu';
 import { ChevronIcon, CloseIcon, EraserIcon, FullScreenIcon, HighlightIcon, KindIcon, ListIcon, MarkIcon, PenIcon, SelectBoxIcon, SolvedCheck, UndoIcon } from '@/components/common/Icons';
@@ -104,6 +105,8 @@ export default function ShelfReader() {
   const [markParts, setMarkParts] = useState<MarkPart[]>([]);
   // Renaming the open exercise on its board: the name being typed (null when not renaming).
   const [renaming, setRenaming] = useState<string | null>(null);
+  // Remove asks first: the exercise's board goes with it.
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [markKind, setMarkKind] = useState<ShelfMarkKind>('exercise');
   // An exercise marked while a problem board is open goes on that board, not one of its own.
   const [markOnBoard, setMarkOnBoard] = useState(false);
@@ -140,7 +143,7 @@ export default function ShelfReader() {
   const [inkUndo, setInkUndo] = useState<Record<number, InkStroke[][]>>({});
   const inkWrites = useRef<Promise<unknown>>(Promise.resolve());
   const switching = useRef(false);
-  const book = useRef<{ pdf: PDFDocumentProxy; document: ShelfDocument; range: ReadingRange } | null>(null);
+  const book = useRef<{ pdf: PDFDocumentProxy; document: ShelfDocument; range: ReadingRange; labels: string[] | null } | null>(null);
 
   const canvasHandle = useRef<DrawingCanvasHandle>(null);
   const { isStreaming, isSolved, currentSessionId, problemImage, problemStatement, paper: chosenPaper, problems, currentProblem, conversationKey } = useSessionState();
@@ -168,7 +171,7 @@ export default function ShelfReader() {
   // A note page sends none: the tutor explains directly there, and book pages would make it hold back.
   const getBookContext = useCallback(async (): Promise<BookContext | null> => {
     const current = book.current;
-    return current ? readBookPages(current.pdf, current.document, current.range) : null;
+    return current ? readBookPages(current.pdf, current.document, current.range, current.labels) : null;
   }, []);
   const { sendHelp } = useTutorChat(getBookContext);
   const markConversation = useMarkConversation(canvasHandle, conversationKey);
@@ -233,7 +236,7 @@ export default function ShelfReader() {
     let opened: PDFDocumentProxy | null = null;
     async function load() {
       const { documentId, exerciseId } = readUrl();
-      const stored = documentId ? await loadShelfDocument(documentId) : undefined;
+      let stored = documentId ? await loadShelfDocument(documentId) : undefined;
       if (!stored) { if (active) setLoadError('This PDF isn’t in your library.'); return; }
       opened = await openPdf(stored.file);
       // Left before it finished opening: the cleanup has already run, so free it here.
@@ -242,11 +245,15 @@ export default function ShelfReader() {
       if (!active) { void opened.loadingTask.destroy(); return; }
       setInk(Object.fromEntries(pages.map((entry) => [entry.page, entry.strokes])));
       setFolders(await listFolders().catch(() => []));
+      // Printed page numbers, before a board opens: its problem names its page by them.
+      const found = await opened.getPageLabels().catch(() => null);
+      stored = await labelMarkPages(stored, found).catch(() => stored!);
+      if (!active) { void opened.loadingTask.destroy(); return; }
+      setLabels(found);
       updateDocument(stored);
       setPdf(opened);
       void loadSectionStarts(opened).then((starts) => { if (active) setSectionStarts(starts); });
       void loadContents(opened).then((entries) => { if (active) setContents(entries); });
-      void opened.getPageLabels().then((found) => { if (active) setLabels(found); }, () => undefined);
       void trimmedArea(opened).then((area) => { if (active) setPrinted(area); });
       setPage(Math.min(Math.max(1, stored.lastPage), opened.numPages));
       setSolvedIds(await solvedExercises(stored));
@@ -305,8 +312,8 @@ export default function ShelfReader() {
   }, [isSolved, openId, shelfDocument, currentSessionId]);
 
   useEffect(() => { if (!marking) setMarkParts([]); }, [marking]);
-  // A rename under way belongs to the exercise it started on.
-  useEffect(() => { setRenaming(null); }, [openId]);
+  // A rename or removal under way belongs to the exercise it started on.
+  useEffect(() => { setRenaming(null); setConfirmingRemove(false); }, [openId]);
 
   // A new page starts at its top, and a box drawn but not saved stays with the page it was drawn on.
   useEffect(() => {
@@ -389,6 +396,8 @@ export default function ShelfReader() {
       });
       const mark = next.exercises.find((item) => item.id === exercise.id);
       if (mark) sessionDispatch({ type: 'RENAME_PROBLEM', id: mark.id, label: mark.label, problemStatement: exerciseStatement(next, mark) });
+      // A name given to the board on Home before would hide this one there. (A board of several keeps its own.)
+      if (mark && !(problems && problems.length > 1)) await renameSession(markBoardId(next, mark), '');
     } catch {
       setError('The new name could not be saved. Try again.');
     }
@@ -515,7 +524,7 @@ export default function ShelfReader() {
   const canAddToBoard = Boolean(openExerciseForBook && !isNote(openExerciseForBook));
   const addsToBoard = canAddToBoard && markOnBoard && markKind === 'exercise';
   const range = shelfDocument && openExerciseForBook && !isNote(openExerciseForBook) ? readingRange(shelfDocument, openExerciseForBook, sectionStarts) : null;
-  book.current = pdf && shelfDocument && range ? { pdf, document: shelfDocument, range } : null;
+  book.current = pdf && shelfDocument && range ? { pdf, document: shelfDocument, range, labels } : null;
 
   // The open board's star, and which of the book's boards are starred (by the mark each is named for; for Your list).
   // A board of several is starred as a whole, under its exercises' names.
@@ -542,7 +551,7 @@ export default function ShelfReader() {
     const current = book.current;
     if (!current) return;
     let active = true;
-    void readBookPages(current.pdf, current.document, current.range)
+    void readBookPages(current.pdf, current.document, current.range, current.labels)
       .then((context) => { if (active) setBookHasText(context !== null); }, () => undefined);
     return () => { active = false; };
   }, [pdf, rangeKey]);
@@ -903,11 +912,7 @@ export default function ShelfReader() {
             <h1 className="sr-only">{shelfDocument.title}</h1>
           </nav>
         )}>
-          {exercise && (
-            <span className="text-xs text-gray-500" aria-live="polite">
-              {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'error' ? 'Not saved' : saveStatus === 'saved' ? 'Saved' : ''}
-            </span>
-          )}
+          {exercise && <SaveStatus status={saveStatus} onSave={saveNow} />}
         </AppBar>
       )}
 
@@ -959,15 +964,24 @@ export default function ShelfReader() {
             </div>
             </div>
           )}
-          actions={!fullScreen && (
+          actions={!fullScreen && (confirmingRemove ? (
+            <span className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-gray-700">
+                {problems && problems.length > 1 ? 'Remove it from this board? The writing stays.' : isNote(exercise) ? 'Remove it and its notes?' : 'Remove it and its work?'}
+              </span>
+              <button onClick={() => { setConfirmingRemove(false); void removeMark(exercise); }} disabled={isStreaming}
+                className="min-h-11 px-3 text-sm font-medium text-white bg-gray-900 rounded-lg hover:bg-gray-700 disabled:opacity-50">Remove</button>
+              <button onClick={() => setConfirmingRemove(false)} className="min-h-11 px-3 text-sm text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50">Keep</button>
+            </span>
+          ) : (
             <MoreMenu label={`More for ${exercise.label}`} disabled={isStreaming}
               items={[
                 { label: 'Rename', onSelect: () => setRenaming(exercise.label) },
                 // It is put on an empty board by itself; this puts it back, e.g. after Clear.
                 ...(problemImage ? [{ label: 'Put on board', onSelect: () => void canvasHandle.current?.placeProblemImage(problemImage, pictureKey(exercise)) }] : []),
-                { label: isNote(exercise) ? 'Remove note page' : 'Remove exercise', onSelect: () => void removeMark(exercise) },
+                { label: isNote(exercise) ? 'Remove note page' : 'Remove exercise', onSelect: () => setConfirmingRemove(true) },
               ]} />
-          )}
+          ))}
           canvas={<DrawingCanvas handleRef={canvasHandle} toolsHidden={toolsHidden} onShowTools={toggleTools} paper={paper}
             ask={{ sessionType: exercise && isNote(exercise) ? 'note' : 'problem', onAsk: (question) => void askForHelp(question), onAskMark: (question, mark, items) => void askAboutMark(question, mark, items), onMarkSolved: (mark, items) => void quietCheck({ sessionId: currentSessionId, key: mark.id, items, ...markAbout(mark) }), disabled: isStreaming }}
             paged={Boolean(exercise && isNote(exercise))} markFavorites={markFavorites} />}
@@ -1009,7 +1023,7 @@ export default function ShelfReader() {
                   >
                     <option value={0}>no pages</option>
                     {Array.from({ length: Math.min(MAX_BOOK_PAGES, exercise.page) }, (_, index) => exercise.page - index).reverse().map((from) => (
-                      <option key={from} value={from}>{from === exercise.page ? `p. ${from}` : `pp. ${from}–${exercise.page}`}</option>
+                      <option key={from} value={from}>{from === exercise.page ? `p. ${pageName(labels, from)}` : `pp. ${pageName(labels, from)}–${pageName(labels, exercise.page)}`}</option>
                     ))}
                   </select>
                   {range && !bookHasText && <span className="font-medium text-gray-900">· no text in this PDF to read</span>}

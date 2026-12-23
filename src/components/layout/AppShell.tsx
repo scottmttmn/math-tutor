@@ -41,7 +41,7 @@ function AppContent() {
   const { fullScreen, toggle: toggleFullScreen } = useBoardFullScreen();
   const { toolsHidden, toggleTools } = useToolsHidden();
 
-  const { isStreaming, isSolved, sessionType, problemStatement, problemImage, checkIn, chatHistory, paper: chosenPaper, currentSessionId, conversationKey } = useSessionState();
+  const { isStreaming, isSolved, sessionType, problemStatement, problemImage, checkIn, chatHistory, paper: chosenPaper, currentSessionId, customTitle, conversationKey } = useSessionState();
   const paper = paperFor(chosenPaper, sessionType);
   const sessionDispatch = useSessionDispatch();
   const { sendHelp } = useTutorChat();
@@ -53,15 +53,16 @@ function AppContent() {
   const { hasContent, pendingLoad } = useCanvasState();
   const { tutorProblem } = made;
   // A problem the tutor wrote is LaTeX; its board goes by the tutor's plain title.
-  const problemTitle = tutorProblem?.title || problemStatement.split('\n')[0].trim();
-  const boardTitle = checkIn ? checkInTitle(checkIn) : (tutorProblem?.title || problemStatement) || (sessionType === 'note' ? 'Notes' : 'Problem');
+  // A name given on Home comes first, as it does there.
+  const problemTitle = customTitle || tutorProblem?.title || problemStatement.split('\n')[0].trim();
+  const boardTitle = customTitle || (checkIn ? checkInTitle(checkIn) : (tutorProblem?.title || problemStatement) || (sessionType === 'note' ? 'Notes' : 'Problem'));
   // A board is starred once it is saved (has an id); the tutor reads its statement, or that it was a picture.
   const favorite = useFavorite(currentSessionId, {
-    title: checkIn ? checkInTitle(checkIn) : problemTitle || 'Untitled problem',
+    title: customTitle || (checkIn ? checkInTitle(checkIn) : problemTitle || 'Untitled problem'),
     problem: problemStatement.trim() ? problemStatement : problemImage ? 'A problem given as a picture' : 'Written on the board',
   });
 
-  const markFavorites = useMarkFavorites(sessionType === 'note' ? currentSessionId : null, problemStatement.split('\n')[0].trim() || 'Notes');
+  const markFavorites = useMarkFavorites(sessionType === 'note' ? currentSessionId : null, problemTitle || 'Notes');
 
   // Home opens a marked problem as /board?mark=<id>: once its notebook has loaded, show it.
   const markToShow = useRef<string | null>(null);
@@ -208,7 +209,7 @@ function AppContent() {
         title={(
           <>
             <p className="flex items-center gap-1 text-xs text-gray-600"><KindIcon type={sessionType} />{checkIn ? 'Check-in' : sessionType === 'note' ? 'Notes' : 'Problem'}</p>
-            <h1 className="font-semibold text-gray-900 truncate">{checkIn ? checkInTitle(checkIn) : problemTitle || (sessionType === 'note' ? 'New notes' : 'New problem')}</h1>
+            <h1 className="font-semibold text-gray-900 truncate">{customTitle || (checkIn ? checkInTitle(checkIn) : problemTitle) || (sessionType === 'note' ? 'New notes' : 'New problem')}</h1>
           </>
         )}
         canvas={<DrawingCanvas handleRef={canvasHandle} toolsHidden={toolsHidden} onShowTools={toggleTools} paper={paper}

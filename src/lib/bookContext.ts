@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { pageName } from '@/lib/reader';
 import type { BookContext, ShelfDocument, ShelfExercise } from '@/types';
 
 // The tutor reads at most this many pages (about 15k tokens of text), ending at the exercise's page.
@@ -117,16 +118,16 @@ function pageText(pdf: PDFDocumentProxy, pageNumber: number): Promise<string> {
   return text;
 }
 
-/** The text of the range's pages for the tutor, or null when the PDF has none (a scan). */
-export async function readBookPages(pdf: PDFDocumentProxy, document: ShelfDocument, range: ReadingRange): Promise<BookContext | null> {
+/** The text of the range's pages for the tutor, each headed by its printed number (`labels`), or null when the PDF has none (a scan). */
+export async function readBookPages(pdf: PDFDocumentProxy, document: ShelfDocument, range: ReadingRange, labels: string[] | null): Promise<BookContext | null> {
   const pages: string[] = [];
   for (let page = range.from; page <= range.to; page++) pages.push(await pageText(pdf, page).catch(() => ''));
   if (pages.join('').replace(/\s/g, '').length < MIN_CHARS_PER_PAGE * pages.length) return null;
   return {
     title: document.title,
     section: range.section,
-    fromPage: range.from,
-    toPage: range.to,
-    text: pages.map((text, index) => `[Page ${range.from + index}]\n${text}`).join('\n\n'),
+    fromPage: pageName(labels, range.from),
+    toPage: pageName(labels, range.to),
+    text: pages.map((text, index) => `[Page ${pageName(labels, range.from + index)}]\n${text}`).join('\n\n'),
   };
 }

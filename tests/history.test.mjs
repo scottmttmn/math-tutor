@@ -143,6 +143,10 @@ test('problems marked in a notebook list on their own when searching or filterin
   assert.deepEqual(marks[0].mark.boardId, 'n1');
   // A note page's marks open beside its page.
   assert.equal(markedItems(session({ ...notebook, id: 'shelf:d:x', chatHistory: [{}] }))[0].href, '/shelf/read?doc=d&open=x&mark=m1');
+  // A folder's counts take them in, beside the notebook they are in.
+  const filed = session({ ...notebook, folderId: 'f' });
+  const summary = folderSummaries([toHistoryItem(filed), ...markedItems(filed)], [], [{ id: 'f', name: 'Fall', parentId: null, createdAt: 1, updatedAt: 1 }]).get('f');
+  assert.deepEqual(summary, { folders: 0, books: 0, problems: 2, notes: 1, solved: 1 });
   // Problem boards have none.
   assert.deepEqual(markedItems(session({ id: 'p', ink })), []);
   // Browsing lists the notebook alone; searching and the Solved filter find the mark.

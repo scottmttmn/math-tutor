@@ -1,10 +1,11 @@
 import { v4 as uuidv4 } from 'uuid';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { bookFolder, bookFolderId, deleteSession, deleteShelfDocument, loadSession, saveFolder, saveSession, saveShelfDocument, shelfSessionId } from '@/lib/db';
+import { bookFolder, bookFolderId, changeSession, deleteSession, deleteShelfDocument, loadSession, saveFolder, saveSession, saveShelfDocument, shelfSessionId } from '@/lib/db';
 import { cropParts, imageFileToPng, openPdf, pageImage, renderCover } from '@/lib/pdf';
-import { discardRecoveryCopy } from '@/lib/sessionRecovery';
-import { boardMarkOf, markSolved, sameBoard, withoutProblem } from '@/lib/boardProblems';
-import type { ChatMessage, MarkPart, PageRect, ShelfDocument, ShelfExercise, ShelfMarkKind } from '@/types';
+import { discardRecoveryCopy, hasRecoveryCopy, loadRecoveredSession, saveRecoverableSession } from '@/lib/sessionRecovery';
+import { boardMarkOf, markSolved, sameBoard, withoutProblem, withProblemNamed } from '@/lib/boardProblems';
+import { pageName } from '@/lib/reader';
+import type { ChatMessage, MarkPart, PageRect, Session, ShelfDocument, ShelfExercise, ShelfMarkKind } from '@/types';
 
 
 const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
@@ -44,8 +45,46 @@ export async function problemImageFromFile(file: File, maxSide = Infinity): Prom
 export const isNote = (mark: ShelfExercise) => mark.kind === 'note';
 
 /** The problem text, or a note page's topic (and, cut to 50 characters, the board's title); the marked region goes with it as the problem image. */
-export const exerciseStatement = (document: ShelfDocument, exercise: ShelfExercise) =>
-  `${exercise.label} · ${document.title}, p. ${exercise.page}`;
+export const exerciseStatement = (document: Pick<ShelfDocument, 'title'>, exercise: Pick<ShelfExercise, 'label' | 'page' | 'pageLabel'>) =>
+  `${exercise.label} · ${document.title}, p. ${exercise.pageLabel ?? exercise.page}`;
+
+/** The mark with its page's printed number, when the PDF records one that isn't just its place in the file. */
+export function withPageLabel(mark: ShelfExercise, labels: string[] | null): ShelfExercise {
+  const name = pageName(labels, mark.page);
+  if (name === (mark.pageLabel ?? String(mark.page))) return mark;
+  const labelled: ShelfExercise = { ...mark, pageLabel: name };
+  if (name === String(mark.page)) delete labelled.pageLabel;
+  return labelled;
+}
+
+/** A saved board with `mark`'s name and page as they are now (one that doesn't hold the mark is left as it is). */
+const namedOn = <T extends Pick<Session, 'title' | 'problemStatement' | 'problems' | 'currentProblem'>>(board: T, document: ShelfDocument, mark: ShelfExercise): T =>
+  (!board.problems && mark.boardOf ? board : withProblemNamed(board, mark.id, mark.label, exerciseStatement(document, mark)));
+
+/** Saves the work waiting in a board's recovery copy, if any, so a change to the saved board isn't undone by it (or drops it). */
+async function saveWaitingWork(id: string) {
+  const waiting = hasRecoveryCopy(id) ? await loadRecoveredSession(id) : undefined;
+  if (waiting) await saveRecoverableSession(waiting);
+}
+
+/**
+ * Gives marks made before printed page numbers were kept theirs, and their saved boards the same
+ * number (not work on them, so they keep their place in "Last worked on"). Returns the document,
+ * the same one when there was nothing to do.
+ */
+export async function labelMarkPages(document: ShelfDocument, labels: string[] | null): Promise<ShelfDocument> {
+  const exercises = document.exercises.map((mark) => withPageLabel(mark, labels));
+  const changed = exercises.filter((mark, index) => mark !== document.exercises[index]);
+  if (changed.length === 0) return document;
+  const updated = { ...document, exercises };
+  for (const mark of changed) {
+    const id = markBoardId(document, mark);
+    await saveWaitingWork(id);
+    await changeSession(id, (board) => namedOn(board, document, mark));
+  }
+  await saveShelfDocument(updated);
+  return updated;
+}
 
 /** Every box of a mark, in order: its own, then the rest on later pages. */
 export const markParts = (mark: Pick<ShelfExercise, 'page' | 'rect' | 'more'>): MarkPart[] => [{ page: mark.page, rect: mark.rect }, ...(mark.more ?? [])];
@@ -92,10 +131,11 @@ export async function markExercise(
   pdf: PDFDocumentProxy, document: ShelfDocument, page: number, rect: PageRect, label: string, kind: ShelfMarkKind = 'exercise',
   chatHistory: ChatMessage[] = [], folder?: string, boardOf?: string, more: MarkPart[] = [],
 ): Promise<{ document: ShelfDocument; exercise: ShelfExercise }> {
-  const exercise: ShelfExercise = {
+  const labels = await pdf.getPageLabels().catch(() => null);
+  const exercise: ShelfExercise = withPageLabel({
     id: uuidv4(), ...(kind === 'note' ? { kind } : {}), label: label.trim() || nextLabel(document, kind), page, rect, createdAt: Date.now(),
     ...(boardOf ? { boardOf } : {}), ...(more.length ? { more } : {}),
-  };
+  }, labels);
   const ownFolder = !folder || folder === document.folderId;
   if (!boardOf) await ensureExerciseBoard(pdf, document, exercise, chatHistory, ownFolder ? undefined : folder);
   const updated: ShelfDocument = { ...document, exercises: [...document.exercises, exercise], updatedAt: Date.now() };
@@ -117,6 +157,24 @@ export async function renameMark(document: ShelfDocument, markId: string, label:
   };
   await saveShelfDocument(updated);
   return updated;
+}
+
+/**
+ * Renames a mark from Home, where its board isn't open: the mark and its saved board together, so
+ * the reader, the tutor and Home all have the one name.
+ */
+export async function renameMarkedBoard(document: ShelfDocument, markId: string, label: string) {
+  if (!label.trim()) return;
+  const updated = await renameMark(document, markId, label);
+  const mark = updated.exercises.find((item) => item.id === markId);
+  if (!mark) return;
+  const id = markBoardId(updated, mark);
+  await saveWaitingWork(id);
+  await changeSession(id, (board) => {
+    const named = { ...namedOn(board, updated, mark), updatedAt: Date.now() };
+    delete named.customTitle;
+    return named;
+  });
 }
 
 /** Sets the first page the tutor reads for an exercise (0 for none). Returns the updated document. */

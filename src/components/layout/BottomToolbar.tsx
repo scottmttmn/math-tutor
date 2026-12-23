@@ -150,14 +150,13 @@ export default function BottomToolbar({ onAskForHelp, checkInLabel, onClear, isS
     <button
       onClick={onToggleSolved}
       aria-pressed={isSolved}
-      aria-label={isSolved ? 'Solved' : 'Mark solved'}
       className={`flex items-center gap-1.5 min-h-11 px-3 text-sm rounded-lg bg-white hover:bg-gray-50 ${
         isSolved ? 'font-semibold text-gray-900 border-2 border-gray-900' : 'text-gray-800 border border-gray-300'
       }`}
       title={isSolved ? 'Mark it as not solved yet' : 'Mark this problem as solved'}
     >
       {isSolved ? <SolvedCheck /> : <UnsolvedCheck />}
-      <span className="lg:hidden">Solved</span><span className="hidden lg:inline">{isSolved ? 'Solved' : 'Mark solved'}</span>
+      {isSolved ? 'Solved' : 'Mark solved'}
     </button>
   );
 
